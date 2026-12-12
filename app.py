@@ -15,6 +15,7 @@ st.markdown("""
 <style>
     .stApp { background-color: #090C10; color: #E2E8F0; }
     label[data-testid="stWidgetLabel"] p { color: #E2E8F0 !important; font-weight: 600 !important; }
+    div.stButton > button { background-color: #1B2838 !important; color: #58A6FF !important; border: 1px solid #30363D !important; font-weight: 700 !important; }
     .kpi-card {
         background-color: #11161D;
         border: 1px solid #232A34;
