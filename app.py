@@ -172,7 +172,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                 if tp_m in ("070", "080"):
                     venc = pd.to_datetime(venc_str, format="%Y%m%d")
                     dte = max(int(np.busday_count(hoje.date(), venc.date())), 1)
-                    if dte > 40:
+                    if dte > 45:
                         continue
                     T = dte / 252.0
                     tipo = "Call" if tp_m == "070" else "Put"
@@ -184,7 +184,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                         ativo = mapa_pref[pref]
                         sa = spots.get(ativo, 0)
                         sf = spots_fech.get(ativo, sa)
-                        if sa > 0 and abs((strike / sa) - 1.0) <= 0.055:
+                        if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
                             _, delta, gamma = gregas_bs(max(premio, 0.01), sf, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
                             acoes_reg.append({
                                 "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
@@ -193,7 +193,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                                 "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
                                 "DEX": qtd_efetiva * delta * sa / 1e6
                             })
-                    elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.055:
+                    elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                         _, delta, gamma = gregas_bs(max(premio, 0.5), wdo_pts, strike, T, 0.075, tipo, 0.145)
                         dolar_reg.append({
                             "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
@@ -267,7 +267,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                     if pref in mapa_pref:
                         ativo = mapa_pref[pref]
                         sa = spots.get(ativo, 0)
-                        if sa > 0 and abs((strike / sa) - 1.0) <= 0.055:
+                        if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
                             _, delta, gamma = gregas_bs(premio, sa, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
                             acoes_reg.append({
                                 "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
@@ -276,7 +276,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                                 "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
                                 "DEX": qtd_efetiva * delta * sa / 1e6
                             })
-                    elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.055:
+                    elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                         _, delta, gamma = gregas_bs(max(premio, 0.5), wdo_pts, strike, T, 0.075, tipo, 0.145)
                         dolar_reg.append({
                             "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
@@ -292,7 +292,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
             sa = spots[ativo]
             for dte in (4, 15):
                 T = dte / 252.0
-                for m in np.arange(-0.05, 0.0525, 0.0025):
+                for m in np.arange(-0.08, 0.0825, 0.005):
                     iv = np.clip(cfg["iv"] - 0.3 * m, 0.14, 0.65)
                     liq = np.exp(-25 * (m ** 2)) * (140000 / sa) * cfg["peso"] * 6
                     for tipo, mult in (("Call", 1.25 if m >= 0 else 0.55), ("Put", 1.35 if m <= 0 else 0.50)):
@@ -309,10 +309,10 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
 
     if not dolar_reg:
         np.random.seed(99)
-        passo_5pct = int(round(wdo_pts * 0.05 / 10.0)) * 10
+        passo_8pct = int(round(wdo_pts * 0.08 / 10.0)) * 10
         for dte in (4, 15):
             T = dte / 252.0
-            for diff in range(-passo_5pct, passo_5pct + 10, 10):
+            for diff in range(-passo_8pct, passo_8pct + 10, 10):
                 m = diff / wdo_pts
                 iv = np.clip(0.145 + 0.45 * m, 0.08, 0.40)
                 liq = np.exp(-380 * (m ** 2)) * 2200
@@ -349,141 +349,6 @@ with c_top3:
     ifnc_atual = st.number_input("IFNC Bancos (Pts)", value=int(round(ifnc_auto)), step=50)
 with c_top4:
     wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
-
-df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
-
-df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
-df_acoes["Nivel_IBOV"] = ((ibov_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
-
-gex_ibov = df_acoes["GEX"].sum()
-dex_ibov = df_acoes["DEX"].sum()
-cw_win = int(df_acoes[df_acoes["Tipo"] == "Call"].groupby("Nivel_WIN")["GEX"].sum().idxmax())
-pw_win = int(df_acoes[df_acoes["Tipo"] == "Put"].groupby("Nivel_WIN")["GEX"].sum().idxmin())
-gf_win = int(df_acoes.groupby("Nivel_WIN")["GEX"].sum().abs().idxmin())
-
-cw_ibov = int(df_acoes[df_acoes["Tipo"] == "Call"].groupby("Nivel_IBOV")["GEX"].sum().idxmax())
-pw_ibov = int(df_acoes[df_acoes["Tipo"] == "Put"].groupby("Nivel_IBOV")["GEX"].sum().idxmin())
-gf_ibov = int(df_acoes.groupby("Nivel_IBOV")["GEX"].sum().abs().idxmin())
-
-df_bancos = df_acoes[df_acoes["Grupo"] == "IFNC"].copy()
-df_bancos["Nivel_IFNC"] = ((ifnc_atual * (1 + df_bancos["Dist_%"] / 100.0)) / 50.0).round(0).astype(int) * 50
-gex_ifnc = df_bancos["GEX"].sum()
-dex_ifnc = df_bancos["DEX"].sum()
-cw_ifnc = int(df_bancos[df_bancos["Tipo"] == "Call"].groupby("Nivel_IFNC")["GEX"].sum().idxmax())
-pw_ifnc = int(df_bancos[df_bancos["Tipo"] == "Put"].groupby("Nivel_IFNC")["GEX"].sum().idxmin())
-
-gex_wdo = df_dolar["GEX"].sum()
-dex_wdo = df_dolar["DEX"].sum()
-cw_wdo = int(df_dolar[df_dolar["Tipo"] == "Call"].groupby("Nivel_WDO")["GEX"].sum().idxmax())
-pw_wdo = int(df_dolar[df_dolar["Tipo"] == "Put"].groupby("Nivel_WDO")["GEX"].sum().idxmin())
-gf_wdo = int(df_dolar.groupby("Nivel_WDO")["GEX"].sum().abs().idxmin())
-
-score_alta = 0
-sinais_lista = []
-
-if dex_ibov > 0:
-    score_alta += 1
-    sinais_lista.append("✅ IBOV/WIN DEX Comprador")
-else:
-    score_alta -= 1
-    sinais_lista.append("🔻 IBOV/WIN DEX Vendedor")
-
-if dex_ifnc > 0 and ifnc_var >= 0:
-    score_alta += 1
-    sinais_lista.append("✅ Bancos (IFNC) Puxando Alta")
-elif dex_ifnc < 0 and ifnc_var < 0:
-    score_alta -= 1
-    sinais_lista.append("🔻 Bancos (IFNC) Pressionando Queda")
-else:
-    sinais_lista.append("⚖️ IFNC Neutro/Misto")
-
-if ewz_var > 0.15:
-    score_alta += 1
-    sinais_lista.append(f"✅ EWZ NY US$ {ewz_auto:.2f} ({ewz_var:+.2f}%)")
-elif ewz_var < -0.15:
-    score_alta -= 1
-    sinais_lista.append(f"🔻 EWZ NY US$ {ewz_auto:.2f} ({ewz_var:+.2f}%)")
-else:
-    sinais_lista.append(f"⚖️ EWZ NY US$ {ewz_auto:.2f} ({ewz_var:+.2f}%)")
-
-if dex_wdo < 0 and wdo_var <= 0:
-    score_alta += 1
-    sinais_lista.append("✅ Dolar WDO Cedendo (Alivio)")
-elif dex_wdo > 0 and wdo_var > 0:
-    score_alta -= 1
-    sinais_lista.append("🔻 Dolar WDO Subindo (Estresse)")
-else:
-    sinais_lista.append("⚖️ Dolar WDO Travado")
-
-st.write("")
-if score_alta >= 2:
-    veredito_txt = "CONFLUENCIA COMPRADORA NO WIN / VENDEDORA NO WDO"
-    cor_borda = "#00E676"
-    estrategia_txt = f"Priorizar compras no WIN (alvo Call Wall {cw_win:,} pts) e vendas no WDO (alvo Put Wall {pw_wdo} pts)."
-elif score_alta <= -2:
-    veredito_txt = "CONFLUENCIA VENDEDORA NO WIN / COMPRADORA NO WDO"
-    cor_borda = "#FF1744"
-    estrategia_txt = f"Priorizar vendas no WIN (alvo Put Wall {pw_win:,} pts) e compras no WDO (alvo Call Wall {cw_wdo} pts)."
-else:
-    veredito_txt = "MERCADO MISTO / LATERAL (OPERAR EXTREMIDADES)"
-    cor_borda = "#FFD600"
-    estrategia_txt = f"Sem direcao unica: vender resistencias ({cw_win:,} WIN / {cw_wdo} WDO) e comprar suportes ({pw_win:,} WIN / {pw_wdo} WDO)."
-
-st.markdown(f"""
-<div style="background-color:#11161D; border:2px solid {cor_borda}; border-radius:10px; padding:18px 20px; margin-bottom:16px;">
-    <div style="color:#8B949E; font-size:0.80rem; font-weight:700; text-transform:uppercase;">🧭 TERMOMETRO DE CONFLUENCIA • {fonte_dados} • {tag_api}</div>
-    <div style="color:#FFFFFF; font-size:1.50rem; font-weight:800; margin:6px 0;">{veredito_txt} (Score: {score_alta:+d} / 4)</div>
-    <div style="color:#E2E8F0; font-size:0.95rem; margin-bottom:10px;"><b>Plano de Entrada:</b> {estrategia_txt}</div>
-    <div style="font-size:0.85rem; color:#CBD5E1;">{" &nbsp;|&nbsp; ".join(sinais_lista)}</div>
-</div>
-""".replace(",", "."), unsafe_allow_html=True)
-
-st.markdown("### 📊 MATRIZ UNIFICADA (ORDEM: WIN • IBOV • IFNC • DÓLAR WDO)")
-
-df_resumo = pd.DataFrame([
-    {
-        "Ativo / Índice": "1. Mini Índice (WIN)",
-        "Cotação Atual": f"{win_atual:,} pts".replace(",", "."),
-        "Var. Dia": f"{ibov_var:+.2f}%",
-        "Regime Gama (GEX)": "🟢 Long Gamma (Travado)" if gex_ibov >= 0 else "🔴 Short Gamma (Volátil)",
-        "Fluxo Delta (DEX)": f"R$ {dex_ibov:+.1f} M ({'Compra' if dex_ibov >= 0 else 'Venda'})",
-        "Gamma Flip": f"{gf_win:,} pts".replace(",", "."),
-        "Call Wall (Teto)": f"{cw_win:,} pts".replace(",", "."),
-        "Put Wall (Piso)": f"{pw_win:,} pts".replace(",", "."),
-    },
-    {
-        "Ativo / Índice": "2. IBOV À Vista",
-        "Cotação Atual": f"{ibov_atual:,} pts".replace(",", "."),
-        "Var. Dia": f"{ibov_var:+.2f}%",
-        "Regime Gama (GEX)": "🟢 Long Gamma (Travado)" if gex_ibov >= 0 else "🔴 Short Gamma (Volátil)",
-        "Fluxo Delta (DEX)": f"R$ {dex_ibov:+.1f} M ({'Compra' if dex_ibov >= 0 else 'Venda'})",
-        "Gamma Flip": f"{gf_ibov:,} pts".replace(",", "."),
-        "Call Wall (Teto)": f"{cw_ibov:,} pts".replace(",", "."),
-        "Put Wall (Piso)": f"{pw_ibov:,} pts".replace(",", "."),
-    },
-    {
-        "Ativo / Índice": "3. Bancos (IFNC)",
-        "Cotação Atual": f"{ifnc_atual:,} pts".replace(",", "."),
-        "Var. Dia": f"{ifnc_var:+.2f}%",
-        "Regime Gama (GEX)": "🟢 Long Gamma (Travado)" if gex_ifnc >= 0 else "🔴 Short Gamma (Volátil)",
-        "Fluxo Delta (DEX)": f"R$ {dex_ifnc:+.1f} M ({'Compra' if dex_ifnc >= 0 else 'Venda'})",
-        "Gamma Flip": "—",
-        "Call Wall (Teto)": f"{cw_ifnc:,} pts".replace(",", "."),
-        "Put Wall (Piso)": f"{pw_ifnc:,} pts".replace(",", "."),
-    },
-    {
-        "Ativo / Índice": "4. Dólar Futuro (WDO)",
-        "Cotação Atual": f"{wdo_atual:,.1f} pts",
-        "Var. Dia": f"{wdo_var:+.2f}%",
-        "Regime Gama (GEX)": "🟢 Long Gamma (Travado)" if gex_wdo >= 0 else "🔴 Short Gamma (Volátil)",
-        "Fluxo Delta (DEX)": f"R$ {dex_wdo:+.1f} M ({'Compra' if dex_wdo >= 0 else 'Venda'})",
-        "Gamma Flip": f"{gf_wdo} pts",
-        "Call Wall (Teto)": f"{cw_wdo} pts",
-        "Put Wall (Piso)": f"{pw_wdo} pts",
-    }
-])
-
-st.dataframe(df_resumo, use_container_width=True, hide_index=True, height=195)
 df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
 
 df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
@@ -619,15 +484,15 @@ df_resumo = pd.DataFrame([
 
 st.dataframe(df_resumo, use_container_width=True, hide_index=True, height=195)
 st.write("")
-st.markdown("### 🎯 MAPA GRAFICO DE STRIKES (±5% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
+st.markdown("### 🎯 MAPA GRAFICO DE STRIKES (±8% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
 st.caption("Ordem: 1. WIN  |  2. IBOV  |  3. IFNC  |  4. DÓLAR (WDO). Barras largas: DEX (Verde/Laranja) • Barras finas: GEX (Roxo/Amarelo) • Linha Azul: Spot Atual.")
 
 def fmt_k_m(v):
     return f"{v:+.2f}M".replace(".", ",") if abs(v) >= 0.1 else f"{v*1000:+.0f}K"
 
-def plotar_grafico_strikes_5pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y="{:,.0f}"):
-    lim_inf = spot_ref * 0.95
-    lim_sup = spot_ref * 1.05
+def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y="{:,.0f}"):
+    lim_inf = spot_ref * 0.92
+    lim_sup = spot_ref * 1.08
     sub_r = df_base[df_base[col_nivel].between(lim_inf, lim_sup)]
 
     grp_s = sub_r.groupby(col_nivel).agg(
@@ -656,7 +521,7 @@ def plotar_grafico_strikes_5pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
             x=offset_x, y=idx_y, text=txt_val,
             xanchor="left" if lado_pos else "right",
             yanchor="middle", showarrow=False,
-            font=dict(size=11, color="#FFFFFF")
+            font=dict(size=10, color="#FFFFFF")
         ))
 
     fig = go.Figure()
@@ -677,9 +542,9 @@ def plotar_grafico_strikes_5pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         title=dict(text=titulo_graf, font=dict(size=14, color="#FFFFFF")),
         paper_bgcolor="#090C10", plot_bgcolor="#0D1117",
         font=dict(color="#F8FAFC", size=12),
-        barmode="overlay", showlegend=False, height=680,
+        barmode="overlay", showlegend=False, height=820,
         xaxis=dict(range=[-max_x, max_x], gridcolor="#1C2128", zerolinecolor="#475569", tickfont=dict(size=11, color="#CBD5E1")),
-        yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=11, color="#FFFFFF")),
+        yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=10, color="#FFFFFF")),
         annotations=anotacoes,
         margin=dict(l=72, r=20, t=45, b=25)
     )
@@ -687,17 +552,17 @@ def plotar_grafico_strikes_5pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
 
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8")
 
 with g_row1_c2:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ibov_8")
 
 g_row2_c1, g_row2_c2 = st.columns(2)
 with g_row2_c1:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ifnc_8")
 
 with g_row2_c2:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±5%) • DEX (GEX)", "{:.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±8%) • DEX (GEX)", "{:.0f}"), use_container_width=True, key="graf_wdo_8")
 
 st.markdown("""
 <div style="background-color:#11161D; border:1px solid #232A34; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:0.83rem;">
@@ -707,7 +572,95 @@ st.markdown("""
 • <b>Linha Pontilhada Azul:</b> Cotacao atual do ativo.
 </div>
 """, unsafe_allow_html=True)
+st.write("")
+st.markdown("### 🎯 MAPA GRAFICO DE STRIKES (±8% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
+st.caption("Ordem: 1. WIN  |  2. IBOV  |  3. IFNC  |  4. DÓLAR (WDO). Barras largas: DEX (Verde/Laranja) • Barras finas: GEX (Roxo/Amarelo) • Linha Azul: Spot Atual.")
 
+def fmt_k_m(v):
+    return f"{v:+.2f}M".replace(".", ",") if abs(v) >= 0.1 else f"{v*1000:+.0f}K"
+
+def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y="{:,.0f}"):
+    lim_inf = spot_ref * 0.92
+    lim_sup = spot_ref * 1.08
+    sub_r = df_base[df_base[col_nivel].between(lim_inf, lim_sup)]
+
+    grp_s = sub_r.groupby(col_nivel).agg(
+        Contratos=("Contratos", "sum"),
+        GEX=("GEX", "sum"),
+        DEX=("DEX", "sum")
+    ).reset_index().sort_values(col_nivel, ascending=True)
+
+    if grp_s.empty:
+        return go.Figure()
+
+    y_labels = [fmt_y.format(nv).replace(",", ".") for nv in grp_s[col_nivel]]
+    spot_idx = int(np.abs(grp_s[col_nivel] - spot_ref).argmin())
+    spot_txt = f"SPOT: {fmt_y.format(spot_ref).replace(',', '.')}"
+
+    max_x = max(grp_s["DEX"].abs().max(), grp_s["GEX"].abs().max(), 0.2) * 2.35
+
+    anotacoes = []
+    for idx_y, (_, r) in enumerate(grp_s.iterrows()):
+        dv, gv = float(r["DEX"]), float(r["GEX"])
+        ponta = dv if abs(dv) >= abs(gv) else gv
+        lado_pos = ponta >= 0
+        txt_val = f"<b>{fmt_k_m(dv)}</b> <span style='color:#CBD5E1;'>({fmt_k_m(gv)})</span>"
+        offset_x = ponta + (max_x * 0.03) if lado_pos else ponta - (max_x * 0.03)
+        anotacoes.append(dict(
+            x=offset_x, y=idx_y, text=txt_val,
+            xanchor="left" if lado_pos else "right",
+            yanchor="middle", showarrow=False,
+            font=dict(size=10, color="#FFFFFF")
+        ))
+
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=y_labels, x=grp_s["DEX"], orientation="h", name="DEX",
+        marker_color=["rgba(0, 230, 118, 0.32)" if v >= 0 else "rgba(255, 145, 0, 0.32)" for v in grp_s["DEX"]]
+    ))
+    fig.add_trace(go.Bar(
+        y=y_labels, x=grp_s["GEX"], orientation="h", name="GEX", width=0.45,
+        marker_color=["#AA00FF" if v >= 0 else "#FFD600" for v in grp_s["GEX"]]
+    ))
+    fig.add_hline(
+        y=spot_idx, line_dash="dash", line_color="#00E5FF", line_width=2,
+        annotation_text=spot_txt, annotation_position="top left",
+        annotation_font=dict(color="#00E5FF", size=11)
+    )
+    fig.update_layout(
+        title=dict(text=titulo_graf, font=dict(size=14, color="#FFFFFF")),
+        paper_bgcolor="#090C10", plot_bgcolor="#0D1117",
+        font=dict(color="#F8FAFC", size=12),
+        barmode="overlay", showlegend=False, height=820,
+        xaxis=dict(range=[-max_x, max_x], gridcolor="#1C2128", zerolinecolor="#475569", tickfont=dict(size=11, color="#CBD5E1")),
+        yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=10, color="#FFFFFF")),
+        annotations=anotacoes,
+        margin=dict(l=72, r=20, t=45, b=25)
+    )
+    return fig
+
+g_row1_c1, g_row1_c2 = st.columns(2)
+with g_row1_c1:
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8")
+
+with g_row1_c2:
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ibov_8")
+
+g_row2_c1, g_row2_c2 = st.columns(2)
+with g_row2_c1:
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ifnc_8")
+
+with g_row2_c2:
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±8%) • DEX (GEX)", "{:.0f}"), use_container_width=True, key="graf_wdo_8")
+
+st.markdown("""
+<div style="background-color:#11161D; border:1px solid #232A34; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:0.83rem;">
+<b style="color:#00E5FF;">📖 LEITURA DOS 4 GRAFICOS ACIMA:</b> &nbsp;
+• <b>1º Numero (Branco) & Barra Larga:</b> <b>DEX</b> (Verde = Compra institucional / Laranja = Venda institucional). &nbsp;|&nbsp;
+• <b>2º Numero (Parenteses) & Barra Fina:</b> <b>GEX</b> (Roxo = <i>Long Gamma</i> trava o preco / Amarelo = <i>Short Gamma</i> acelera rompimento). &nbsp;|&nbsp;
+• <b>Linha Pontilhada Azul:</b> Cotacao atual do ativo.
+</div>
+""", unsafe_allow_html=True)
 st.markdown("### 🎯 GATILHOS PRÁTICOS DE ENTRADA POR CONFLUÊNCIA (CHECKLIST DE PREGÃO)")
 
 g_col1, g_col2, g_col3 = st.columns(3)
@@ -737,9 +690,10 @@ with g_col3:
     3. <b>Compra de Fundo:</b> Defesa no <b>Put Wall ({pw_win:,} WIN / {pw_wdo} WDO)</b>.<br>
     4. <b>Alvo:</b> Retorno ao meio do canal (Gamma Flip).
     </div>""".replace(",", "."), unsafe_allow_html=True)
+
 st.write("")
-st.markdown("### 📟 GERADORES PROFIT PRO — 4 ABAS (WIN • IBOV • IFNC • DÓLAR WDO)")
-st.caption("Cada aba gera 18 linhas (9 acima + 9 abaixo) ja com o parametro 'Abertura_Pregao(0)' editavel direto no grafico do Profit.")
+st.markdown("### 📟 GERADORES PROFIT PRO — 4 ABAS (±8% ACIMA E ABAIXO DO FECHAMENTO)")
+st.caption("Cada aba gera toda a grade de ±8% ja com o parametro 'Abertura_Pregao(0)' editavel direto no grafico do Profit.")
 
 def fmt_ntsl_val(v):
     vr = v * 1e6
@@ -750,7 +704,8 @@ def fmt_ntsl_val(v):
     return f"{vr:+.0f}"
 
 def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf_n, min_dist, tick_mult, tag_ativo, simplificado=False):
-    grp_p = df_base.groupby(col_nivel).agg(
+    sub_8pct = df_base[df_base[col_nivel].between(spot_ref * 0.92, spot_ref * 1.08)]
+    grp_p = sub_8pct.groupby(col_nivel).agg(
         GEX=("GEX", "sum"),
         DEX=("DEX", "sum"),
         Contratos=("Contratos", "sum")
@@ -765,17 +720,15 @@ def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf
             if ult is None or abs(nv - ult) >= min_dist:
                 sel.append(r)
                 ult = nv
-            if len(sel) == 9:
-                break
         return pd.DataFrame(sel)
 
-    acima_9 = filtrar_dist(grp_p[grp_p[col_nivel] > spot_ref].sort_values([col_nivel, "Forca"], ascending=[True, False]))
-    abaixo_9 = filtrar_dist(grp_p[grp_p[col_nivel] < spot_ref].sort_values([col_nivel, "Forca"], ascending=[False, False]))
-    grade_18 = pd.concat([acima_9, abaixo_9]).sort_values(col_nivel, ascending=False)
-    max_f = max(grade_18["Forca"].max(), 0.001) if not grade_18.empty else 1.0
+    acima_all = filtrar_dist(grp_p[grp_p[col_nivel] > spot_ref].sort_values([col_nivel, "Forca"], ascending=[True, False]))
+    abaixo_all = filtrar_dist(grp_p[grp_p[col_nivel] < spot_ref].sort_values([col_nivel, "Forca"], ascending=[False, False]))
+    grade_8 = pd.concat([acima_all, abaixo_all]).sort_values(col_nivel, ascending=False)
+    max_f = max(grade_8["Forca"].max(), 0.001) if not grade_8.empty else 1.0
 
     linhas_txt = ""
-    for _, rp in grade_18.iterrows():
+    for _, rp in grade_8.iterrows():
         nv = float(rp[col_nivel])
         gv, dv = float(rp["GEX"]), float(rp["DEX"])
         ct_k = int(round(rp["Contratos"] / 1000.0))
@@ -819,7 +772,7 @@ def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf
     spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
 
     return f"""// =========================================================================
-// COCKPIT B3 • INDICADOR {tag_ativo} (18 NIVEIS + CALIBRACAO ABERTURA)
+// COCKPIT B3 • INDICADOR {tag_ativo} (±8% + CALIBRACAO ABERTURA PROFIT PRO)
 // Fonte: {fonte_dados}
 // =========================================================================
 input
@@ -847,28 +800,28 @@ begin
 end;"""
 
 aba_win, aba_ibov, aba_ifnc, aba_wdo = st.tabs([
-    "1️⃣ WIN Futuro (Mini Índice)",
-    "2️⃣ IBOV À Vista",
-    "3️⃣ IFNC Bancos",
-    "4️⃣ Dólar Futuro (WDO)"
+    "1️⃣ WIN Futuro (±8%)",
+    "2️⃣ IBOV À Vista (±8%)",
+    "3️⃣ IFNC Bancos (±8%)",
+    "4️⃣ Dólar Futuro WDO (±8%)"
 ])
 
 with aba_win:
-    cod_win = construir_codigo_profit_cockpit(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 200, 0.2, "WIN", simplificado=True)
-    st.download_button("📥 Baixar Indicador WIN (.txt)", cod_win, "Cockpit_WIN_Profit.txt", "text/plain", key="btn_dl_win")
+    cod_win = construir_codigo_profit_cockpit(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 350, 0.2, "WIN", simplificado=True)
+    st.download_button("📥 Baixar Indicador WIN ±8% (.txt)", cod_win, "Cockpit_WIN_8pct_Profit.txt", "text/plain", key="btn_dl_win8")
     st.code(cod_win, language="text")
 
 with aba_ibov:
-    cod_ibov = construir_codigo_profit_cockpit(df_acoes, "Nivel_IBOV", ibov_atual, cw_ibov, pw_ibov, gf_ibov, 200, 0.2, "IBOV", simplificado=False)
-    st.download_button("📥 Baixar Indicador IBOV (.txt)", cod_ibov, "Cockpit_IBOV_Profit.txt", "text/plain", key="btn_dl_ibov")
+    cod_ibov = construir_codigo_profit_cockpit(df_acoes, "Nivel_IBOV", ibov_atual, cw_ibov, pw_ibov, gf_ibov, 350, 0.2, "IBOV", simplificado=False)
+    st.download_button("📥 Baixar Indicador IBOV ±8% (.txt)", cod_ibov, "Cockpit_IBOV_8pct_Profit.txt", "text/plain", key="btn_dl_ibov8")
     st.code(cod_ibov, language="text")
 
 with aba_ifnc:
-    cod_ifnc = construir_codigo_profit_cockpit(df_bancos, "Nivel_IFNC", ifnc_atual, cw_ifnc, pw_ifnc, 0, 40, 0.2, "IFNC", simplificado=False)
-    st.download_button("📥 Baixar Indicador IFNC (.txt)", cod_ifnc, "Cockpit_IFNC_Profit.txt", "text/plain", key="btn_dl_ifnc")
+    cod_ifnc = construir_codigo_profit_cockpit(df_bancos, "Nivel_IFNC", ifnc_atual, cw_ifnc, pw_ifnc, 0, 70, 0.2, "IFNC", simplificado=False)
+    st.download_button("📥 Baixar Indicador IFNC ±8% (.txt)", cod_ifnc, "Cockpit_IFNC_8pct_Profit.txt", "text/plain", key="btn_dl_ifnc8")
     st.code(cod_ifnc, language="text")
 
 with aba_wdo:
-    cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 10, 2.0, "WDO", simplificado=True)
-    st.download_button("📥 Baixar Indicador WDO (.txt)", cod_wdo, "Cockpit_WDO_Profit.txt", "text/plain", key="btn_dl_wdo")
+    cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", simplificado=True)
+    st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8")
     st.code(cod_wdo, language="text")
