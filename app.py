@@ -803,20 +803,19 @@ def plotar_grafico_strikes_5pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         margin=dict(l=72, r=20, t=45, b=25)
     )
     return fig
-
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_5")
 
 with g_row1_c2:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ibov_5")
 
 g_row2_c1, g_row2_c2 = st.columns(2)
 with g_row2_c1:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ifnc_5")
 
 with g_row2_c2:
-    st.plotly_chart(plotar_grafico_strikes_5pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±5%) • DEX (GEX)", "{:.0f}"), use_container_width=True)
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±5%) • DEX (GEX)", "{:.0f}"), use_container_width=True, key="graf_wdo_5")
 
 st.markdown("""
 <div style="background-color:#11161D; border:1px solid #232A34; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:0.83rem;">
