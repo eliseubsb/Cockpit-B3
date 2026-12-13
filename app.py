@@ -203,7 +203,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                         })
             if acoes_reg or dolar_reg:
                 fonte_str = f"B3 Oficial ZIP ({data_arq})"
-v        elif nome_arq.endswith(".CSV"):
+        elif nome_arq.endswith(".CSV"):
             raw_bytes = arquivo_upload.read()
             texto_csv = raw_bytes.decode("latin1", errors="ignore")
             sep_csv = ";" if texto_csv.count(";") >= texto_csv.count(",") else ","
