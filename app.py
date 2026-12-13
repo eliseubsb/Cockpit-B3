@@ -69,13 +69,12 @@ def buscar_mercado_global():
     spots = {}
     token_brapi = st.secrets.get("BRAPI_TOKEN", "").strip()
     usou_brapi = False
+    base_brapi = "/".join(["https://brapi.dev", "api", "quote"])
 
-    # Consulta as principais acoes via Brapi.dev (1 a 1 para compatibilidade total com o plano gratuito)
     if token_brapi:
         for tk in ("VALE3", "PETR4", "ITUB4", "BBDC4", "B3SA3", "BOVA11"):
             try:
-                url = f"https://brapi.dev{tk}?token={token_brapi}"
-                r = requests.get(url, timeout=5)
+                r = requests.get(f"{base_brapi}/{tk}?token={token_brapi}", timeout=6)
                 if r.status_code == 200:
                     res = r.json().get("results", [])
                     if res:
@@ -86,7 +85,6 @@ def buscar_mercado_global():
             except Exception:
                 pass
 
-    # Preenche as demais acoes via Yahoo Finance
     for tk, cfg in ATIVOS_B3.items():
         if tk not in spots or spots[tk] <= 0:
             try:
@@ -98,7 +96,7 @@ def buscar_mercado_global():
     def pegar_indice(simbolo, fb):
         if token_brapi and simbolo in ("^BVSP", "^IFNC"):
             try:
-                r = requests.get(f"https://brapi.dev{simbolo}?token={token_brapi}", timeout=5)
+                r = requests.get(f"{base_brapi}/{simbolo}?token={token_brapi}", timeout=6)
                 if r.status_code == 200:
                     res = r.json().get("results", [{}])[0]
                     px = float(res.get("regularMarketPrice") or 0)
@@ -125,7 +123,6 @@ def buscar_mercado_global():
     ewz_p, ewz_v = pegar_indice("EWZ", 28.50)
 
     return spots, (ibov_p, ibov_v), (ifnc_p, ifnc_v), (round(usd_p * 1000.0, 1), usd_v), (ewz_p, ewz_v), usou_brapi
-
 def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_zip=None):
     hoje = pd.Timestamp.today().normalize()
     acoes_reg = list()
