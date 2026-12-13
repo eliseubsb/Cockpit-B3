@@ -63,7 +63,6 @@ def gregas_bs(premio, S, K, T, r, tipo, iv_fb):
     gamma = norm.pdf(d1) / (S * iv * np.sqrt(T))
     delta = norm.cdf(d1) if tipo == "Call" else norm.cdf(d1) - 1.0
     return iv, delta, gamma
-
 @st.cache_data(ttl=180)
 def buscar_mercado_global():
     spots = {}
@@ -123,131 +122,7 @@ def buscar_mercado_global():
     ewz_p, ewz_v = pegar_indice("EWZ", 28.50)
 
     return spots, (ibov_p, ibov_v), (ifnc_p, ifnc_v), (round(usd_p * 1000.0, 1), usd_v), (ewz_p, ewz_v), usou_brapi
-import io
-import zipfile
-import requests
-import streamlit as st
-import pandas as pd
-import numpy as np
-from scipy.stats import norm
-from scipy.optimize import brentq
-import plotly.graph_objects as go
-import yfinance as yf
 
-st.set_page_config(page_title="Cockpit Confluência B3 • WIN / IBOV / IFNC / WDO", page_icon="🧭", layout="wide", initial_sidebar_state="collapsed")
-
-st.markdown("""
-<style>
-    .stApp { background-color: #090C10; color: #E2E8F0; }
-    label[data-testid="stWidgetLabel"] p { color: #E2E8F0 !important; font-weight: 600 !important; }
-    div.stButton > button { background-color: #1B2838 !important; color: #58A6FF !important; border: 1px solid #30363D !important; font-weight: 700 !important; }
-    .kpi-card {
-        background-color: #11161D;
-        border: 1px solid #232A34;
-        border-radius: 8px;
-        padding: 14px 16px;
-        height: 100%;
-    }
-    .kpi-title { color: #8B949E; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-    .kpi-main { color: #FFFFFF; font-size: 1.45rem; font-weight: 800; margin: 4px 0; }
-    .kpi-pill { display: inline-block; background-color: #1B2838; color: #58A6FF; padding: 3px 10px; border-radius: 12px; font-size: 0.80rem; font-weight: 600; }
-    .kpi-pill-green { background-color: #122B22; color: #3FB950; }
-    .kpi-pill-red { background-color: #2D1619; color: #F85149; }
-    .kpi-pill-yellow { background-color: #2E2611; color: #FFD600; }
-</style>
-""", unsafe_allow_html=True)
-
-ATIVOS_B3 = {
-    "VALE3":  {"yf": "VALE3.SA",  "grupo": "IBOV", "spot_fb": 58.50,  "peso": 0.14, "iv": 0.28},
-    "PETR4":  {"yf": "PETR4.SA",  "grupo": "IBOV", "spot_fb": 37.80,  "peso": 0.13, "iv": 0.30},
-    "ITUB4":  {"yf": "ITUB4.SA",  "grupo": "IFNC", "spot_fb": 38.50,  "peso": 0.30, "iv": 0.25},
-    "B3SA3":  {"yf": "B3SA3.SA",  "grupo": "IFNC", "spot_fb": 12.80,  "peso": 0.20, "iv": 0.34},
-    "BBDC4":  {"yf": "BBDC4.SA",  "grupo": "IFNC", "spot_fb": 15.20,  "peso": 0.18, "iv": 0.31},
-    "BPAC11": {"yf": "BPAC11.SA", "grupo": "IFNC", "spot_fb": 36.00,  "peso": 0.14, "iv": 0.33},
-    "BBAS3":  {"yf": "BBAS3.SA",  "grupo": "IFNC", "spot_fb": 28.40,  "peso": 0.12, "iv": 0.26},
-    "BBSE3":  {"yf": "BBSE3.SA",  "grupo": "IFNC", "spot_fb": 34.10,  "peso": 0.06, "iv": 0.22},
-    "ELET3":  {"yf": "ELET3.SA",  "grupo": "IBOV", "spot_fb": 41.20,  "peso": 0.05, "iv": 0.27},
-    "WEGE3":  {"yf": "WEGE3.SA",  "grupo": "IBOV", "spot_fb": 52.00,  "peso": 0.05, "iv": 0.26},
-    "BOVA11": {"yf": "BOVA11.SA", "grupo": "IBOV", "spot_fb": 161.00, "peso": 0.26, "iv": 0.21},
-}
-
-def preco_bs(S, K, T, r, sigma, tipo):
-    d1 = (np.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * np.sqrt(T))
-    d2 = d1 - sigma * np.sqrt(T)
-    if tipo == "Call":
-        return S * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
-    return K * np.exp(-r * T) * norm.cdf(-d2) - S * norm.cdf(-d1)
-
-def gregas_bs(premio, S, K, T, r, tipo, iv_fb):
-    T = max(T, 1e-4)
-    try:
-        iv = brentq(lambda x: preco_bs(S, K, T, r, x, tipo) - premio, 0.03, 2.5, maxiter=40)
-    except Exception:
-        iv = iv_fb
-    d1 = (np.log(S / K) + (r + 0.5 * iv ** 2) * T) / (iv * np.sqrt(T))
-    gamma = norm.pdf(d1) / (S * iv * np.sqrt(T))
-    delta = norm.cdf(d1) if tipo == "Call" else norm.cdf(d1) - 1.0
-    return iv, delta, gamma
-
-@st.cache_data(ttl=180)
-def buscar_mercado_global():
-    spots = {}
-    token_brapi = st.secrets.get("BRAPI_TOKEN", "").strip()
-    usou_brapi = False
-    base_brapi = "/".join(["https://brapi.dev", "api", "quote"])
-
-    if token_brapi:
-        for tk in ("VALE3", "PETR4", "ITUB4", "BBDC4", "B3SA3", "BOVA11"):
-            try:
-                r = requests.get(f"{base_brapi}/{tk}?token={token_brapi}", timeout=6)
-                if r.status_code == 200:
-                    res = r.json().get("results", [])
-                    if res:
-                        px = float(res[0].get("regularMarketPrice") or 0)
-                        if px > 0:
-                            spots[tk] = px
-                            usou_brapi = True
-            except Exception:
-                pass
-
-    for tk, cfg in ATIVOS_B3.items():
-        if tk not in spots or spots[tk] <= 0:
-            try:
-                h = yf.Ticker(cfg["yf"]).history(period="1d")
-                spots[tk] = float(h["Close"].iloc[-1]) if not h.empty else cfg["spot_fb"]
-            except Exception:
-                spots[tk] = cfg["spot_fb"]
-
-    def pegar_indice(simbolo, fb):
-        if token_brapi and simbolo in ("^BVSP", "^IFNC"):
-            try:
-                r = requests.get(f"{base_brapi}/{simbolo}?token={token_brapi}", timeout=6)
-                if r.status_code == 200:
-                    res = r.json().get("results", [{}])[0]
-                    px = float(res.get("regularMarketPrice") or 0)
-                    chg = float(res.get("regularMarketChangePercent") or 0)
-                    if px > 1000:
-                        return px, chg
-            except Exception:
-                pass
-        try:
-            h = yf.Ticker(simbolo).history(period="5d")
-            if len(h) >= 2:
-                ult = float(h["Close"].iloc[-1])
-                ant = float(h["Close"].iloc[-2])
-                return ult, ((ult / ant) - 1.0) * 100.0
-            elif len(h) == 1:
-                return float(h["Close"].iloc[-1]), 0.0
-        except Exception:
-            pass
-        return fb, 0.0
-
-    ibov_p, ibov_v = pegar_indice("^BVSP", 165000.0)
-    ifnc_p, ifnc_v = pegar_indice("^IFNC", 15200.0)
-    usd_p, usd_v = pegar_indice("USDBRL=X", 5.785)
-    ewz_p, ewz_v = pegar_indice("EWZ", 28.50)
-
-    return spots, (ibov_p, ibov_v), (ifnc_p, ifnc_v), (round(usd_p * 1000.0, 1), usd_v), (ewz_p, ewz_v), usou_brapi
 def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_zip=None):
     hoje = pd.Timestamp.today().normalize()
     acoes_reg = list()
@@ -278,7 +153,6 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_zip=None):
             if tp_m == "010" and tk in ATIVOS_B3:
                 spots_fech[tk] = premio
 
-            # Inclui TODOS os strikes dentro de +-5.5% mesmo com pouco volume (vol >= 0)
             if tp_m in ("070", "080"):
                 venc = pd.to_datetime(venc_str, format="%Y%m%d")
                 dte = max(int(np.busday_count(hoje.date(), venc.date())), 1)
@@ -313,7 +187,6 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_zip=None):
                     })
         if acoes_reg:
             fonte_str = f"B3 Oficial ZIP ({data_arq})"
-
     if not acoes_reg:
         np.random.seed(42)
         for ativo, cfg in ATIVOS_B3.items():
@@ -356,6 +229,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_zip=None):
                     })
 
     return pd.DataFrame(acoes_reg), pd.DataFrame(dolar_reg), fonte_str
+
 col_b1, col_b2 = st.columns([1.2, 2.8])
 with col_b1:
     if st.button("🔄 Atualizar Preços Agora (Brapi)"):
@@ -376,10 +250,8 @@ with c_top3:
     ifnc_atual = st.number_input("IFNC Bancos (Pts)", value=int(round(ifnc_auto)), step=50)
 with c_top4:
     wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
-
 df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
 
-# Mapeamento de niveis em +-5% para WIN, IBOV, IFNC e WDO
 df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
 df_acoes["Nivel_IBOV"] = ((ibov_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
 
@@ -512,7 +384,6 @@ df_resumo = pd.DataFrame([
 ])
 
 st.dataframe(df_resumo, use_container_width=True, hide_index=True, height=195)
-
 st.write("")
 st.markdown("### 🪜 ESCADA COMPLETA DE STRIKES (±5% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
 st.caption("Ordem: 1. WIN  |  2. IBOV  |  3. IFNC  |  4. DÓLAR (WDO). Todas as regioes dentro de ±5% calculadas.")
@@ -571,46 +442,35 @@ with esc3:
 
 with esc4:
     st.markdown("#### 4️⃣ Dólar Futuro WDO (±5% em Pontos)")
-st.dataframe(montar_escada_5pct(df_dolar, "Nivel_WDO", wdo_atual, "{:.0f}"), use_container_width=True, hide_index=True, height=520)
+    st.dataframe(montar_escada_5pct(df_dolar, "Nivel_WDO", wdo_atual, "{:.0f}"), use_container_width=True, hide_index=True, height=520)
+
 st.write("")
 st.markdown("### 🎯 GATILHOS PRÁTICOS DE ENTRADA POR CONFLUÊNCIA (CHECKLIST DE PREGÃO)")
+
 g_col1, g_col2, g_col3 = st.columns(3)
 with g_col1:
-st.markdown(f"""
-🟢 ENTRADA DE COMPRA NO WIN (ou Venda WDO)
+    st.markdown(f"""<div style="background-color:#11161D; border:1px solid #00E676; border-radius:8px; padding:14px; font-size:0.84rem; height:100%;">
+    <b style="color:#00E676;">🟢 ENTRADA DE COMPRA NO WIN (ou Venda WDO)</b><br><br>
+    1. <b>Confirmacao:</b> IFNC acima da abertura + EWZ subindo em NY.<br>
+    2. <b>Ponto de Entrada:</b> Pullback no <b>Gamma Flip ({gf_win:,} pts)</b> ou rompimento acima dele com fluxo comprador.<br>
+    3. <b>Alvo Principal:</b> <b>Call Wall WIN ({cw_win:,} pts)</b> / <b>Put Wall WDO ({pw_wdo} pts)</b>.<br>
+    4. <b>Stop Tecnico:</b> Perda de 250 pts abaixo do Gamma Flip com IFNC virando negativo.
+    </div>""".replace(",", "."), unsafe_allow_html=True)
 
-
-1. Confirmacao: IFNC acima da abertura + EWZ subindo em NY.
-
-2. Ponto de Entrada: Pullback no Gamma Flip ({gf_win:,} pts) ou rompimento acima dele com fluxo comprador.
-
-3. Alvo Principal: Call Wall WIN ({cw_win:,} pts) / Put Wall WDO ({pw_wdo} pts).
-
-4. Stop Tecnico: Perda de 250 pts abaixo do Gamma Flip com IFNC virando negativo.
-""".replace(",", "."), unsafe_allow_html=True)
 with g_col2:
-st.markdown(f"""
-🔴 ENTRADA DE VENDA NO WIN (ou Compra WDO)
+    st.markdown(f"""<div style="background-color:#11161D; border:1px solid #FF1744; border-radius:8px; padding:14px; font-size:0.84rem; height:100%;">
+    <b style="color:#FF1744;">🔴 ENTRADA DE VENDA NO WIN (ou Compra WDO)</b><br><br>
+    1. <b>Confirmacao:</b> IFNC perdendo minima + Dolar WDO rompendo maxima.<br>
+    2. <b>Ponto de Entrada:</b> Perda do <b>Gamma Flip ({gf_win:,} pts)</b> com <i>Short Gamma</i> ativo.<br>
+    3. <b>Alvo Principal:</b> <b>Put Wall WIN ({pw_win:,} pts)</b> / <b>Call Wall WDO ({cw_wdo} pts)</b>.<br>
+    4. <b>Stop Tecnico:</b> Retorno acima de 250 pts do Gamma Flip com bancos recuperando.
+    </div>""".replace(",", "."), unsafe_allow_html=True)
 
-
-1. Confirmacao: IFNC perdendo minima + Dolar WDO rompendo maxima.
-
-2. Ponto de Entrada: Perda do Gamma Flip ({gf_win:,} pts) com Short Gamma ativo.
-
-3. Alvo Principal: Put Wall WIN ({pw_win:,} pts) / Call Wall WDO ({cw_wdo} pts).
-
-4. Stop Tecnico: Retorno acima de 250 pts do Gamma Flip com bancos recuperando.
-""".replace(",", "."), unsafe_allow_html=True)
 with g_col3:
-st.markdown(f"""
-🔵 OPERACAO DE REVERSAO (LONG GAMMA)
-
-
-1. Quando usar: Quando WIN e WDO estiverem em Long Gamma e o Score estiver entre -1 e +1.
-
-2. Venda de Topo: Rejeicao no Call Wall ({cw_win:,} WIN / {cw_wdo} WDO).
-
-3. Compra de Fundo: Defesa no Put Wall ({pw_win:,} WIN / {pw_wdo} WDO).
-
-4. Alvo: Retorno ao meio do canal (Gamma Flip).
-""".replace(",", "."), unsafe_allow_html=True)
+    st.markdown(f"""<div style="background-color:#11161D; border:1px solid #00E5FF; border-radius:8px; padding:14px; font-size:0.84rem; height:100%;">
+    <b style="color:#00E5FF;">🔵 OPERACAO DE REVERSAO (LONG GAMMA)</b><br><br>
+    1. <b>Quando usar:</b> Quando <b>WIN</b> e <b>WDO</b> estiverem em <i>Long Gamma</i> e o Score estiver entre <b>-1 e +1</b>.<br>
+    2. <b>Venda de Topo:</b> Rejeicao no <b>Call Wall ({cw_win:,} WIN / {cw_wdo} WDO)</b>.<br>
+    3. <b>Compra de Fundo:</b> Defesa no <b>Put Wall ({pw_win:,} WIN / {pw_wdo} WDO)</b>.<br>
+    4. <b>Alvo:</b> Retorno ao meio do canal (Gamma Flip).
+    </div>""".replace(",", "."), unsafe_allow_html=True)
