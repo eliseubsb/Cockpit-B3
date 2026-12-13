@@ -737,3 +737,138 @@ with g_col3:
     3. <b>Compra de Fundo:</b> Defesa no <b>Put Wall ({pw_win:,} WIN / {pw_wdo} WDO)</b>.<br>
     4. <b>Alvo:</b> Retorno ao meio do canal (Gamma Flip).
     </div>""".replace(",", "."), unsafe_allow_html=True)
+st.write("")
+st.markdown("### 📟 GERADORES PROFIT PRO — 4 ABAS (WIN • IBOV • IFNC • DÓLAR WDO)")
+st.caption("Cada aba gera 18 linhas (9 acima + 9 abaixo) ja com o parametro 'Abertura_Pregao(0)' editavel direto no grafico do Profit.")
+
+def fmt_ntsl_val(v):
+    vr = v * 1e6
+    if abs(vr) >= 1e6:
+        return f"{v:+.2f}M".replace(".", ",")
+    elif abs(vr) >= 1e3:
+        return f"{vr/1e3:+.1f}K".replace(".", ",")
+    return f"{vr:+.0f}"
+
+def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf_n, min_dist, tick_mult, tag_ativo, simplificado=False):
+    grp_p = df_base.groupby(col_nivel).agg(
+        GEX=("GEX", "sum"),
+        DEX=("DEX", "sum"),
+        Contratos=("Contratos", "sum")
+    ).reset_index().sort_values(col_nivel)
+
+    grp_p["Forca"] = grp_p["GEX"].abs() * 10 + grp_p["DEX"].abs() + grp_p["Contratos"] / 100000.0
+
+    def filtrar_dist(sub_df):
+        sel, ult = [], None
+        for _, r in sub_df.iterrows():
+            nv = float(r[col_nivel])
+            if ult is None or abs(nv - ult) >= min_dist:
+                sel.append(r)
+                ult = nv
+            if len(sel) == 9:
+                break
+        return pd.DataFrame(sel)
+
+    acima_9 = filtrar_dist(grp_p[grp_p[col_nivel] > spot_ref].sort_values([col_nivel, "Forca"], ascending=[True, False]))
+    abaixo_9 = filtrar_dist(grp_p[grp_p[col_nivel] < spot_ref].sort_values([col_nivel, "Forca"], ascending=[False, False]))
+    grade_18 = pd.concat([acima_9, abaixo_9]).sort_values(col_nivel, ascending=False)
+    max_f = max(grade_18["Forca"].max(), 0.001) if not grade_18.empty else 1.0
+
+    linhas_txt = ""
+    for _, rp in grade_18.iterrows():
+        nv = float(rp[col_nivel])
+        gv, dv = float(rp["GEX"]), float(rp["DEX"])
+        ct_k = int(round(rp["Contratos"] / 1000.0))
+        esp = int(np.clip(round((rp["Forca"] / max_f) * 4), 1, 4))
+        est = 0 if esp >= 3 else 1
+        g_fmt, d_fmt = fmt_ntsl_val(gv), fmt_ntsl_val(dv)
+
+        if simplificado:
+            if abs(nv - cw_n) <= min_dist * 0.6:
+                tag, cor = "TETO FORTE (Rejeicao)", "clLime"
+            elif abs(nv - pw_n) <= min_dist * 0.6:
+                tag, cor = "PISO FORTE (Suporte)", "clRed"
+            elif gf_n > 0 and abs(nv - gf_n) <= min_dist * 0.6:
+                tag, cor = "PONTO DE VIRADA", "clAqua"
+            elif gv >= 0:
+                tag, cor = "FREIO (Travado)", "clFuchsia"
+            else:
+                tag, cor = "ACELERADOR (Volatil)", "clYellow"
+            dir_s = "COMPRA" if dv >= 0 else "VENDA"
+            rot = f"{tag} | Forca: {g_fmt} | Pressao: {dir_s} | {ct_k}k Cts"
+        else:
+            if abs(nv - cw_n) <= min_dist * 0.6:
+                tag, cor = "CALL WALL", "clLime"
+            elif abs(nv - pw_n) <= min_dist * 0.6:
+                tag, cor = "PUT WALL", "clRed"
+            elif gf_n > 0 and abs(nv - gf_n) <= min_dist * 0.6:
+                tag, cor = "GAMMA FLIP", "clAqua"
+            elif gv >= 0:
+                tag, cor = "LONG GEX (+)", "clFuchsia"
+            else:
+                tag, cor = "SHORT GEX (-)", "clYellow"
+            rot = f"{tag} | GEX: {g_fmt} | DEX: {d_fmt} | {ct_k}k Cts"
+
+        if tick_mult == 2.0:
+            expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2"
+        else:
+            expr_preco = f"Round(({nv:.1f} * Fator) / 5) * 5"
+
+        linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
+
+    spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
+
+    return f"""// =========================================================================
+// COCKPIT B3 • INDICADOR {tag_ativo} (18 NIVEIS + CALIBRACAO ABERTURA)
+// Fonte: {fonte_dados}
+// =========================================================================
+input
+  Abertura_Pregao(0); // Digite a abertura as 08:58 ou deixe 0 para manter base
+
+var
+  linesDrawn : boolean;
+  Fator, SpotPlot : float;
+
+begin
+  if (Abertura_Pregao > 0) then
+    Fator := Abertura_Pregao / {float(spot_ref):.1f}
+  else
+    Fator := 1.0;
+
+  SpotPlot := {spot_expr};
+  Plot(SpotPlot);
+  SetPlotColor(1, clAqua);
+  SetPlotWidth(1, 2);
+
+  if (not linesDrawn) then
+  begin
+{linhas_txt}    linesDrawn := true;
+  end;
+end;"""
+
+aba_win, aba_ibov, aba_ifnc, aba_wdo = st.tabs([
+    "1️⃣ WIN Futuro (Mini Índice)",
+    "2️⃣ IBOV À Vista",
+    "3️⃣ IFNC Bancos",
+    "4️⃣ Dólar Futuro (WDO)"
+])
+
+with aba_win:
+    cod_win = construir_codigo_profit_cockpit(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 200, 0.2, "WIN", simplificado=True)
+    st.download_button("📥 Baixar Indicador WIN (.txt)", cod_win, "Cockpit_WIN_Profit.txt", "text/plain", key="btn_dl_win")
+    st.code(cod_win, language="text")
+
+with aba_ibov:
+    cod_ibov = construir_codigo_profit_cockpit(df_acoes, "Nivel_IBOV", ibov_atual, cw_ibov, pw_ibov, gf_ibov, 200, 0.2, "IBOV", simplificado=False)
+    st.download_button("📥 Baixar Indicador IBOV (.txt)", cod_ibov, "Cockpit_IBOV_Profit.txt", "text/plain", key="btn_dl_ibov")
+    st.code(cod_ibov, language="text")
+
+with aba_ifnc:
+    cod_ifnc = construir_codigo_profit_cockpit(df_bancos, "Nivel_IFNC", ifnc_atual, cw_ifnc, pw_ifnc, 0, 40, 0.2, "IFNC", simplificado=False)
+    st.download_button("📥 Baixar Indicador IFNC (.txt)", cod_ifnc, "Cockpit_IFNC_Profit.txt", "text/plain", key="btn_dl_ifnc")
+    st.code(cod_ifnc, language="text")
+
+with aba_wdo:
+    cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 10, 2.0, "WDO", simplificado=True)
+    st.download_button("📥 Baixar Indicador WDO (.txt)", cod_wdo, "Cockpit_WDO_Profit.txt", "text/plain", key="btn_dl_wdo")
+    st.code(cod_wdo, language="text")
