@@ -349,69 +349,7 @@ with c_top3:
     ifnc_atual = st.number_input("IFNC Bancos (Pts)", value=int(round(ifnc_auto)), step=50)
 with c_top4:
     wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
-    if not acoes_reg:
-        np.random.seed(42)
-        for ativo, cfg in ATIVOS_B3.items():
-            sa = spots[ativo]
-            for dte in (4, 15):
-                T = dte / 252.0
-                for m in np.arange(-0.05, 0.0525, 0.0025):
-                    iv = np.clip(cfg["iv"] - 0.3 * m, 0.14, 0.65)
-                    liq = np.exp(-25 * (m ** 2)) * (140000 / sa) * cfg["peso"] * 6
-                    for tipo, mult in (("Call", 1.25 if m >= 0 else 0.55), ("Put", 1.35 if m <= 0 else 0.50)):
-                        oi = max(int(np.random.poisson(liq * mult)), 5)
-                        _, delta, gamma = gregas_bs(1.0, sa, sa * (1 + m), T, selic, tipo, iv)
-                        sinal = 1 if tipo == "Call" else -1
-                        acoes_reg.append({
-                            "Ativo": ativo, "Grupo": cfg["grupo"],
-                            "Dist_%": m * 100.0, "Tipo": tipo,
-                            "Contratos": oi,
-                            "GEX": sinal * oi * gamma * (sa ** 2) * 0.01 / 1e6,
-                            "DEX": oi * delta * sa / 1e6
-                        })
-
-    if not dolar_reg:
-        np.random.seed(99)
-        passo_5pct = int(round(wdo_pts * 0.05 / 10.0)) * 10
-        for dte in (4, 15):
-            T = dte / 252.0
-            for diff in range(-passo_5pct, passo_5pct + 10, 10):
-                m = diff / wdo_pts
-                iv = np.clip(0.145 + 0.45 * m, 0.08, 0.40)
-                liq = np.exp(-380 * (m ** 2)) * 2200
-                for tipo, mult in (("Call", 1.3 if m >= 0 else 0.55), ("Put", 1.2 if m <= 0 else 0.55)):
-                    oi = max(int(np.random.poisson(liq * mult)), 10)
-                    _, delta, gamma = gregas_bs(1.0, wdo_pts, wdo_pts + diff, T, 0.075, tipo, iv)
-                    sinal = 1 if tipo == "Call" else -1
-                    dolar_reg.append({
-                        "Nivel_WDO": int(round((wdo_pts + diff) / 10.0)) * 10, "Tipo": tipo,
-                        "Contratos": oi,
-                        "GEX": sinal * oi * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
-                        "DEX": oi * delta * wdo_pts * 10.0 / 1e6
-                    })
-
-    return pd.DataFrame(acoes_reg), pd.DataFrame(dolar_reg), fonte_str
-
-col_b1, col_b2 = st.columns([1.2, 2.8])
-with col_b1:
-    if st.button("🔄 Atualizar Preços Agora (Brapi)"):
-        st.cache_data.clear()
-with col_b2:
-    with st.expander("📂 Subir Arquivo Oficial da B3 (.ZIP COTAHIST ou .CSV Emergência)", expanded=False):
-        arq_zip = st.file_uploader("Selecione o .ZIP (COTAHIST) ou .CSV (Posições em Aberto B3):", type=["zip", "csv"], key="up_cockpit")
-
-spots, (ibov_auto, ibov_var), (ifnc_auto, ifnc_var), (wdo_auto, wdo_var), (ewz_auto, ewz_var), usou_brapi = buscar_mercado_global()
-tag_api = "Brapi.dev Conectada ✅" if usou_brapi else "Yahoo Finance (Configure BRAPI_TOKEN nos Secrets)"
-
-c_top1, c_top2, c_top3, c_top4 = st.columns(4)
-with c_top1:
-    win_atual = st.number_input("WIN Futuro (Pts)", value=int(round(ibov_auto * 1.015)), step=50)
-with c_top2:
-    ibov_atual = st.number_input("IBOV À Vista (Pts)", value=int(round(ibov_auto)), step=100)
-with c_top3:
-    ifnc_atual = st.number_input("IFNC Bancos (Pts)", value=int(round(ifnc_auto)), step=50)
-with c_top4:
-    wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
+v
 df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
 
 df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
