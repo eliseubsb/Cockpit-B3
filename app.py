@@ -638,20 +638,19 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         margin=dict(l=72, r=20, t=45, b=25)
     )
     return fig
-
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
-    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8")
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8_final")
 
 with g_row1_c2:
-    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ibov_8")
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ibov_8_final")
 
 g_row2_c1, g_row2_c2 = st.columns(2)
 with g_row2_c1:
-    st.plotly_chart(plotar_grafico_strikes_8pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ifnc_8")
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ifnc_8_final")
 
 with g_row2_c2:
-    st.plotly_chart(plotar_grafico_strikes_8pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±8%) • DEX (GEX)", "{:.0f}"), use_container_width=True, key="graf_wdo_8")
+    st.plotly_chart(plotar_grafico_strikes_8pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±8%) • DEX (GEX)", "{:.0f}"), use_container_width=True, key="graf_wdo_8_final")
 
 st.markdown("""
 <div style="background-color:#11161D; border:1px solid #232A34; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:0.83rem;">
@@ -661,6 +660,7 @@ st.markdown("""
 • <b>Linha Pontilhada Azul:</b> Cotacao atual do ativo.
 </div>
 """, unsafe_allow_html=True)
+
 st.markdown("### 🎯 GATILHOS PRÁTICOS DE ENTRADA POR CONFLUÊNCIA (CHECKLIST DE PREGÃO)")
 
 g_col1, g_col2, g_col3 = st.columns(3)
@@ -808,20 +808,21 @@ aba_win, aba_ibov, aba_ifnc, aba_wdo = st.tabs([
 
 with aba_win:
     cod_win = construir_codigo_profit_cockpit(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 350, 0.2, "WIN", simplificado=True)
-    st.download_button("📥 Baixar Indicador WIN ±8% (.txt)", cod_win, "Cockpit_WIN_8pct_Profit.txt", "text/plain", key="btn_dl_win8")
+    st.download_button("📥 Baixar Indicador WIN ±8% (.txt)", cod_win, "Cockpit_WIN_8pct_Profit.txt", "text/plain", key="btn_dl_win8_final")
     st.code(cod_win, language="text")
 
 with aba_ibov:
     cod_ibov = construir_codigo_profit_cockpit(df_acoes, "Nivel_IBOV", ibov_atual, cw_ibov, pw_ibov, gf_ibov, 350, 0.2, "IBOV", simplificado=False)
-    st.download_button("📥 Baixar Indicador IBOV ±8% (.txt)", cod_ibov, "Cockpit_IBOV_8pct_Profit.txt", "text/plain", key="btn_dl_ibov8")
+    st.download_button("📥 Baixar Indicador IBOV ±8% (.txt)", cod_ibov, "Cockpit_IBOV_8pct_Profit.txt", "text/plain", key="btn_dl_ibov8_final")
     st.code(cod_ibov, language="text")
 
 with aba_ifnc:
     cod_ifnc = construir_codigo_profit_cockpit(df_bancos, "Nivel_IFNC", ifnc_atual, cw_ifnc, pw_ifnc, 0, 70, 0.2, "IFNC", simplificado=False)
-    st.download_button("📥 Baixar Indicador IFNC ±8% (.txt)", cod_ifnc, "Cockpit_IFNC_8pct_Profit.txt", "text/plain", key="btn_dl_ifnc8")
+    st.download_button("📥 Baixar Indicador IFNC ±8% (.txt)", cod_ifnc, "Cockpit_IFNC_8pct_Profit.txt", "text/plain", key="btn_dl_ifnc8_final")
     st.code(cod_ifnc, language="text")
 
 with aba_wdo:
     cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", simplificado=True)
-    st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8")
+    st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8_final")
     st.code(cod_wdo, language="text")
+
