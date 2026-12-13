@@ -385,10 +385,13 @@ df_resumo = pd.DataFrame([
 
 st.dataframe(df_resumo, use_container_width=True, hide_index=True, height=195)
 st.write("")
-st.markdown("### 🪜 ESCADA COMPLETA DE STRIKES (±5% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
-st.caption("Ordem: 1. WIN  |  2. IBOV  |  3. IFNC  |  4. DÓLAR (WDO). Todas as regioes dentro de ±5% calculadas.")
+st.markdown("### 🎯 MAPA GRAFICO DE STRIKES (±5% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
+st.caption("Ordem: 1. WIN  |  2. IBOV  |  3. IFNC  |  4. DÓLAR (WDO). Barras largas: DEX (Verde/Laranja) • Barras finas: GEX (Roxo/Amarelo) • Linha Azul: Spot Atual.")
 
-def montar_escada_5pct(df_base, col_nivel, spot_ref, passo_fmt="{:,.0f}"):
+def fmt_k_m(v):
+    return f"{v:+.2f}M".replace(".", ",") if abs(v) >= 0.1 else f"{v*1000:+.0f}K"
+
+def plotar_grafico_strikes_5pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y="{:,.0f}"):
     lim_inf = spot_ref * 0.95
     lim_sup = spot_ref * 1.05
     sub_r = df_base[df_base[col_nivel].between(lim_inf, lim_sup)]
@@ -397,54 +400,80 @@ def montar_escada_5pct(df_base, col_nivel, spot_ref, passo_fmt="{:,.0f}"):
         Contratos=("Contratos", "sum"),
         GEX=("GEX", "sum"),
         DEX=("DEX", "sum")
-    ).reset_index().sort_values(col_nivel, ascending=False)
+    ).reset_index().sort_values(col_nivel, ascending=True)
 
-    linhas = []
-    for _, r in grp_s.iterrows():
-        nv = r[col_nivel]
-        ct = int(r["Contratos"])
-        gv, dv = r["GEX"], r["DEX"]
-        dist_p = ((nv / spot_ref) - 1.0) * 100.0
+    if grp_s.empty:
+        return go.Figure()
 
-        if ct < 50:
-            acao = "⚪ Baixo Vol (Vazio)"
-        elif gv >= 0 and dv >= 0:
-            acao = "🟢 Compra / Suporte"
-        elif gv >= 0 and dv < 0:
-            acao = "🔵 Teto / Rejeicao"
-        elif gv < 0 and dv >= 0:
-            acao = "🚀 Impulso Alta"
-        else:
-            acao = "🔴 Acelera Queda"
+    y_labels = [fmt_y.format(nv).replace(",", ".") for nv in grp_s[col_nivel]]
+    spot_idx = int(np.abs(grp_s[col_nivel] - spot_ref).argmin())
+    spot_txt = f"SPOT: {fmt_y.format(spot_ref).replace(',', '.')}"
 
-        linhas.append({
-            "Nível": passo_fmt.format(nv).replace(",", "."),
-            "Dist": f"{dist_p:+.1f}%",
-            "GEX": f"{gv:+.2f}M".replace(".", ","),
-            "DEX": f"{dv:+.2f}M".replace(".", ","),
-            "Leitura": acao
-        })
-    return pd.DataFrame(linhas)
+    max_x = max(grp_s["DEX"].abs().max(), grp_s["GEX"].abs().max(), 0.2) * 2.35
 
-esc1, esc2 = st.columns(2)
-with esc1:
-    st.markdown("#### 1️⃣ WIN Futuro (±5% em Pontos)")
-    st.dataframe(montar_escada_5pct(df_acoes, "Nivel_WIN", win_atual, "{:,.0f}"), use_container_width=True, hide_index=True, height=520)
+    anotacoes = []
+    for idx_y, (_, r) in enumerate(grp_s.iterrows()):
+        dv, gv = float(r["DEX"]), float(r["GEX"])
+        ponta = dv if abs(dv) >= abs(gv) else gv
+        lado_pos = ponta >= 0
+        txt_val = f"<b>{fmt_k_m(dv)}</b> <span style='color:#CBD5E1;'>({fmt_k_m(gv)})</span>"
+        offset_x = ponta + (max_x * 0.03) if lado_pos else ponta - (max_x * 0.03)
+        anotacoes.append(dict(
+            x=offset_x, y=idx_y, text=txt_val,
+            xanchor="left" if lado_pos else "right",
+            yanchor="middle", showarrow=False,
+            font=dict(size=11, color="#FFFFFF")
+        ))
 
-with esc2:
-    st.markdown("#### 2️⃣ IBOV À Vista (±5% em Pontos)")
-    st.dataframe(montar_escada_5pct(df_acoes, "Nivel_IBOV", ibov_atual, "{:,.0f}"), use_container_width=True, hide_index=True, height=520)
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=y_labels, x=grp_s["DEX"], orientation="h", name="DEX",
+        marker_color=["rgba(0, 230, 118, 0.32)" if v >= 0 else "rgba(255, 145, 0, 0.32)" for v in grp_s["DEX"]]
+    ))
+    fig.add_trace(go.Bar(
+        y=y_labels, x=grp_s["GEX"], orientation="h", name="GEX", width=0.45,
+        marker_color=["#AA00FF" if v >= 0 else "#FFD600" for v in grp_s["GEX"]]
+    ))
+    fig.add_hline(
+        y=spot_idx, line_dash="dash", line_color="#00E5FF", line_width=2,
+        annotation_text=spot_txt, annotation_position="top left",
+        annotation_font=dict(color="#00E5FF", size=11)
+    )
+    fig.update_layout(
+        title=dict(text=titulo_graf, font=dict(size=14, color="#FFFFFF")),
+        paper_bgcolor="#090C10", plot_bgcolor="#0D1117",
+        font=dict(color="#F8FAFC", size=12),
+        barmode="overlay", showlegend=False, height=680,
+        xaxis=dict(range=[-max_x, max_x], gridcolor="#1C2128", zerolinecolor="#475569", tickfont=dict(size=11, color="#CBD5E1")),
+        yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=11, color="#FFFFFF")),
+        annotations=anotacoes,
+        margin=dict(l=72, r=20, t=45, b=25)
+    )
+    return fig
 
-esc3, esc4 = st.columns(2)
-with esc3:
-    st.markdown("#### 3️⃣ IFNC Bancos (±5% em Pontos)")
-    st.dataframe(montar_escada_5pct(df_bancos, "Nivel_IFNC", ifnc_atual, "{:,.0f}"), use_container_width=True, hide_index=True, height=520)
+g_row1_c1, g_row1_c2 = st.columns(2)
+with g_row1_c1:
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
 
-with esc4:
-    st.markdown("#### 4️⃣ Dólar Futuro WDO (±5% em Pontos)")
-    st.dataframe(montar_escada_5pct(df_dolar, "Nivel_WDO", wdo_atual, "{:.0f}"), use_container_width=True, hide_index=True, height=520)
+with g_row1_c2:
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
 
-st.write("")
+g_row2_c1, g_row2_c2 = st.columns(2)
+with g_row2_c1:
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±5%) • DEX (GEX)", "{:,.0f}"), use_container_width=True)
+
+with g_row2_c2:
+    st.plotly_chart(plotar_grafico_strikes_5pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±5%) • DEX (GEX)", "{:.0f}"), use_container_width=True)
+
+st.markdown("""
+<div style="background-color:#11161D; border:1px solid #232A34; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:0.83rem;">
+<b style="color:#00E5FF;">📖 LEITURA DOS 4 GRAFICOS ACIMA:</b> &nbsp;
+• <b>1º Numero (Branco) & Barra Larga:</b> <b>DEX</b> (Verde = Compra institucional / Laranja = Venda institucional). &nbsp;|&nbsp;
+• <b>2º Numero (Parenteses) & Barra Fina:</b> <b>GEX</b> (Roxo = <i>Long Gamma</i> trava o preco / Amarelo = <i>Short Gamma</i> acelera rompimento). &nbsp;|&nbsp;
+• <b>Linha Pontilhada Azul:</b> Cotacao atual do ativo.
+</div>
+""", unsafe_allow_html=True)
+
 st.markdown("### 🎯 GATILHOS PRÁTICOS DE ENTRADA POR CONFLUÊNCIA (CHECKLIST DE PREGÃO)")
 
 g_col1, g_col2, g_col3 = st.columns(3)
