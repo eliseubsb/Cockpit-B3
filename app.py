@@ -349,7 +349,7 @@ with c_top3:
     ifnc_atual = st.number_input("IFNC Bancos (Pts)", value=int(round(ifnc_auto)), step=50)
 with c_top4:
     wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
-v
+
 df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
 
 df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
