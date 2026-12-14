@@ -718,10 +718,10 @@ def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf
                 tag, cor = "SHORT GEX (-)", "clYellow"
             rot = f"{tag} | GEX: {g_fmt} | DEX: {d_fmt} | {ct_k}k Cts"
 
-        expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({nv:.1f} * Fator) / 5) * 5"
-        linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
+            expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({nv:.1f} * Fator) / 5) * 5"
+     linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
 
-    spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
+ spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
 
     return f"""// =========================================================================
 // COCKPIT B3 • INDICADOR {tag_ativo} (±8% + CALIBRACAO ABERTURA PROFIT PRO)
