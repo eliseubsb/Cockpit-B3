@@ -1,9 +1,11 @@
 import io
+import re
 import zipfile
 import requests
 import streamlit as st
 import pandas as pd
 import numpy as np
+from pypdf import PdfReader
 from scipy.stats import norm
 from scipy.optimize import brentq
 import plotly.graph_objects as go
@@ -285,7 +287,51 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                             "DEX": qtd_efetiva * delta * wdo_pts * 10.0 / 1e6
                         })
             if acoes_reg or dolar_reg:
-                fonte_str = f"B3 Oficial CSV Emergência ({hoje.strftime('%d/%m/%Y')})"
+                fonte_str = f"B3 Oficial CSV ({hoje.strftime('%d/%m/%Y')})"
+
+        elif nome_arq.endswith(".PDF"):
+            reader = PdfReader(io.BytesIO(arquivo_upload.read()))
+            texto_pdf = "\n".join(page.extract_text() or "" for page in reader.pages)
+            padrao_opt = re.compile(r"\b([A-Z]{4}[A-X]\d{1,3}|DOL[A-X]\d{1,4})\b[^\n]*?(\d{1,4}[.,]\d{2})[^\n]*?(\d[\d.]*)")
+
+            for match in padrao_opt.finditer(texto_pdf.upper()):
+                tk = match.group(1)
+                try:
+                    strike = float(match.group(2).replace(".", "").replace(",", ".")) if "," in match.group(2) else float(match.group(2))
+                    vol = int(match.group(3).replace(".", ""))
+                except Exception:
+                    continue
+                if strike <= 0:
+                    continue
+
+                T = 12 / 252.0
+                tipo = inferir_tipo_b3(tk)
+                sinal = 1 if tipo == "Call" else -1
+                qtd_efetiva = max(vol, 1)
+
+                pref = tk[:4]
+                if pref in mapa_pref:
+                    ativo = mapa_pref[pref]
+                    sa = spots.get(ativo, 0)
+                    if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
+                        _, delta, gamma = gregas_bs(0.5, sa, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
+                        acoes_reg.append({
+                            "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
+                            "Dist_%": ((strike / sa) - 1.0) * 100.0, "Tipo": tipo,
+                            "Contratos": vol,
+                            "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
+                            "DEX": qtd_efetiva * delta * sa / 1e6
+                        })
+                elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                    _, delta, gamma = gregas_bs(1.0, wdo_pts, strike, T, 0.075, tipo, 0.145)
+                    dolar_reg.append({
+                        "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
+                        "Contratos": vol,
+                        "GEX": sinal * qtd_efetiva * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
+                        "DEX": qtd_efetiva * delta * wdo_pts * 10.0 / 1e6
+                    })
+            if acoes_reg or dolar_reg:
+                fonte_str = f"B3 Boletim PDF ({hoje.strftime('%d/%m/%Y')})"
     if not acoes_reg:
         np.random.seed(42)
         for ativo, cfg in ATIVOS_B3.items():
@@ -334,8 +380,8 @@ with col_b1:
     if st.button("🔄 Atualizar Preços Agora (Brapi)"):
         st.cache_data.clear()
 with col_b2:
-    with st.expander("📂 Subir Arquivo Oficial da B3 (.ZIP COTAHIST ou .CSV Emergência)", expanded=False):
-        arq_zip = st.file_uploader("Selecione o .ZIP (COTAHIST) ou .CSV (Posições em Aberto B3):", type=["zip", "csv"], key="up_cockpit")
+    with st.expander("📂 Subir Arquivo Oficial da B3 (.ZIP COTAHIST, .CSV ou .PDF Boletim)", expanded=False):
+        arq_zip = st.file_uploader("Selecione o .ZIP (COTAHIST), .CSV ou .PDF (Boletim B3):", type=["zip", "csv", "pdf"], key="up_cockpit")
 
 spots, (ibov_auto, ibov_var), (ifnc_auto, ifnc_var), (wdo_auto, wdo_var), (ewz_auto, ewz_var), usou_brapi = buscar_mercado_global()
 tag_api = "Brapi.dev Conectada ✅" if usou_brapi else "Yahoo Finance (Configure BRAPI_TOKEN nos Secrets)"
@@ -483,7 +529,6 @@ df_resumo = pd.DataFrame([
 ])
 
 st.dataframe(df_resumo, use_container_width=True, hide_index=True, height=195)
-
 st.write("")
 st.markdown("### 🎯 MAPA GRAFICO DE STRIKES (±8% ACIMA E ABAIXO DO SPOT • INCLUI BAIXO VOLUME)")
 st.caption("Ordem: 1. WIN  |  2. IBOV  |  3. IFNC  |  4. DÓLAR (WDO). Barras largas: DEX (Verde/Laranja) • Barras finas: GEX (Roxo/Amarelo) • Linha Azul: Spot Atual.")
@@ -550,6 +595,7 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         margin=dict(l=72, r=20, t=45, b=25)
     )
     return fig
+
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
     st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8_final")
@@ -572,7 +618,6 @@ st.markdown("""
 • <b>Linha Pontilhada Azul:</b> Cotacao atual do ativo.
 </div>
 """, unsafe_allow_html=True)
-
 st.markdown("### 🎯 GATILHOS PRÁTICOS DE ENTRADA POR CONFLUÊNCIA (CHECKLIST DE PREGÃO)")
 
 g_col1, g_col2, g_col3 = st.columns(3)
@@ -674,11 +719,7 @@ def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf
                 tag, cor = "SHORT GEX (-)", "clYellow"
             rot = f"{tag} | GEX: {g_fmt} | DEX: {d_fmt} | {ct_k}k Cts"
 
-        if tick_mult == 2.0:
-            expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2"
-        else:
-            expr_preco = f"Round(({nv:.1f} * Fator) / 5) * 5"
-
+        expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({nv:.1f} * Fator) / 5) * 5"
         linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
 
     spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
@@ -742,105 +783,19 @@ st.write("")
 st.markdown("### 🧪 GERADOR DE TESTE • STRIKES (±8%) + AGRESSÃO EDITÁVEL (1 MINUTO)")
 st.caption("Indicador separado para testes: Amarelo (20k–29.999) • Ciano (30k–39.999) • Fúcsia (40k+) com níveis de agressão editáveis nos parâmetros do Profit.")
 
-def construir_indicador_teste_agressao(df_base, col_nivel, spot_ref, cw_n, pw_n, gf_n, min_dist, tick_mult, tag_ativo, agr1_padrao=20000, agr2_padrao=30000, agr3_padrao=40000, simplificado=False):
-    sub_8pct = df_base[df_base[col_nivel].between(spot_ref * 0.92, spot_ref * 1.08)]
-    grp_p = sub_8pct.groupby(col_nivel).agg(
-        GEX=("GEX", "sum"),
-        DEX=("DEX", "sum"),
-        Contratos=("Contratos", "sum")
-    ).reset_index().sort_values(col_nivel)
-
-    grp_p["Forca"] = grp_p["GEX"].abs() * 10 + grp_p["DEX"].abs() + grp_p["Contratos"] / 100000.0
-
-    def filtrar_dist(sub_df):
-        sel, ult = [], None
-        for _, r in sub_df.iterrows():
-            nv = float(r[col_nivel])
-            if ult is None or abs(nv - ult) >= min_dist:
-                sel.append(r)
-                ult = nv
-        return pd.DataFrame(sel)
-
-    acima_all = filtrar_dist(grp_p[grp_p[col_nivel] > spot_ref].sort_values([col_nivel, "Forca"], ascending=[True, False]))
-    abaixo_all = filtrar_dist(grp_p[grp_p[col_nivel] < spot_ref].sort_values([col_nivel, "Forca"], ascending=[False, False]))
-    grade_8 = pd.concat([acima_all, abaixo_all]).sort_values(col_nivel, ascending=False)
-    max_f = max(grade_8["Forca"].max(), 0.001) if not grade_8.empty else 1.0
-
-    linhas_txt = ""
-    for _, rp in grade_8.iterrows():
-        nv = float(rp[col_nivel])
-        gv, dv = float(rp["GEX"]), float(rp["DEX"])
-        ct_k = int(round(rp["Contratos"] / 1000.0))
-        esp = int(np.clip(round((rp["Forca"] / max_f) * 4), 1, 4))
-        est = 0 if esp >= 3 else 1
-        g_fmt, d_fmt = fmt_ntsl_val(gv), fmt_ntsl_val(dv)
-
-        if simplificado:
-            if abs(nv - cw_n) <= min_dist * 0.6:
-                tag, cor = "TETO FORTE (Rejeicao)", "clLime"
-            elif abs(nv - pw_n) <= min_dist * 0.6:
-                tag, cor = "PISO FORTE (Suporte)", "clRed"
-            elif gf_n > 0 and abs(nv - gf_n) <= min_dist * 0.6:
-                tag, cor = "PONTO DE VIRADA", "clAqua"
-            elif gv >= 0:
-                tag, cor = "FREIO (Travado)", "clFuchsia"
-            else:
-                tag, cor = "ACELERADOR (Volatil)", "clYellow"
-            dir_s = "COMPRA" if dv >= 0 else "VENDA"
-            rot = f"{tag} | Forca: {g_fmt} | Pressao: {dir_s} | {ct_k}k Cts"
-        else:
-            if abs(nv - cw_n) <= min_dist * 0.6:
-                tag, cor = "CALL WALL", "clLime"
-            elif abs(nv - pw_n) <= min_dist * 0.6:
-                tag, cor = "PUT WALL", "clRed"
-            elif gf_n > 0 and abs(nv - gf_n) <= min_dist * 0.6:
-                tag, cor = "GAMMA FLIP", "clAqua"
-            elif gv >= 0:
-                tag, cor = "LONG GEX (+)", "clFuchsia"
-            else:
-                tag, cor = "SHORT GEX (-)", "clYellow"
-            rot = f"{tag} | GEX: {g_fmt} | DEX: {d_fmt} | {ct_k}k Cts"
-
-        if tick_mult == 2.0:
-            expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2"
-        else:
-            expr_preco = f"Round(({nv:.1f} * Fator) / 5) * 5"
-
-        linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
-
-    spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
-
-    return f"""// =========================================================================
-// TESTE COCKPIT B3 • {tag_ativo} (±8% + AGRESSAO EDITAVEL 1 MINUTO)
-// Cores: Amarelo (Nivel 1) | Ciano (Nivel 2) | Fuscia (Nivel 3+)
-// =========================================================================
-input
-  Abertura_Pregao(0);              // Digite a abertura as 08:58 ou deixe 0
-  Agressao_Nivel_1({agr1_padrao}); // Amarelo: de Nivel 1 ate Nivel 2 - 1
-  Agressao_Nivel_2({agr2_padrao}); // Ciano:   de Nivel 2 ate Nivel 3 - 1
-  Agressao_Nivel_3({agr3_padrao}); // Fuscia:  a partir de Nivel 3 em diante
+def construir_indicador_teste_agressao(cod_base, agr1=20000, agr2=30000, agr3=40000):
+    cabecalho_novo = f"""input
+  Abertura_Pregao(0);       // Digite a abertura as 08:58 ou deixe 0
+  Agressao_Nivel_1({agr1}); // Amarelo: de Nivel 1 ate Nivel 2 - 1
+  Agressao_Nivel_2({agr2}); // Ciano:   de Nivel 2 ate Nivel 3 - 1
+  Agressao_Nivel_3({agr3}); // Fuscia:  a partir de Nivel 3 em diante
 
 var
   linesDrawn : boolean;
-  Fator, SpotPlot, AccSaldo, SaldoCandle, AbsSaldo : float;
+  Fator, SpotPlot, AccSaldo, SaldoCandle, AbsSaldo : float;"""
 
-begin
-  if (Abertura_Pregao > 0) then
-    Fator := Abertura_Pregao / {float(spot_ref):.1f}
-  else
-    Fator := 1.0;
-
-  SpotPlot := {spot_expr};
-  Plot(SpotPlot);
-  SetPlotColor(1, clAqua);
-  SetPlotWidth(1, 2);
-
-  if (not linesDrawn) then
-  begin
-{linhas_txt}    linesDrawn := true;
-  end;
-
-  // Calculo da Agressao Liquida no Candle (1 Minuto)
+    bloco_agressao = """
+  // Detector de Agressao Liquida no Candle (1 Minuto)
   AccSaldo    := AccAgressSaldo(1);
   SaldoCandle := AccSaldo - AccSaldo[1];
   AbsSaldo    := Abs(SaldoCandle);
@@ -852,7 +807,6 @@ begin
   else if (AbsSaldo >= Agressao_Nivel_1) then
     PaintBar(clYellow);
 
-  // Marca Minima (Compra) ou Maxima (Venda) do Candle Agredido para Stop/Reversao
   if (SaldoCandle >= Agressao_Nivel_1) then
   begin
     Plot2(Low - (2 * MinPriceIncrement));
@@ -867,6 +821,14 @@ begin
   end;
 end;"""
 
+    cod_mod = cod_base.replace("""input
+  Abertura_Pregao(0); // Digite a abertura as 08:58 ou deixe 0 para manter base
+
+var
+  linesDrawn : boolean;
+  Fator, SpotPlot : float;""", cabecalho_novo)
+    return cod_mod[:-4] + bloco_agressao
+
 t_win, t_ibov, t_ifnc, t_wdo = st.tabs([
     "🧪 Teste WIN + Agressão",
     "🧪 Teste IBOV + Agressão",
@@ -875,21 +837,21 @@ t_win, t_ibov, t_ifnc, t_wdo = st.tabs([
 ])
 
 with t_win:
-    cod_t_win = construir_indicador_teste_agressao(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 350, 0.2, "WIN", 20000, 30000, 40000, simplificado=True)
-    st.download_button("📥 Baixar Teste WIN + Agressão (.txt)", cod_t_win, "Teste_WIN_Agressao_Profit.txt", "text/plain", key="btn_teste_win")
-    st.code(cod_t_win, language="text")
+    ct_win = construir_indicador_teste_agressao(cod_win, 20000, 30000, 40000)
+    st.download_button("📥 Baixar Teste WIN + Agressão (.txt)", ct_win, "Teste_WIN_Agressao_Profit.txt", "text/plain", key="btn_teste_win_f")
+    st.code(ct_win, language="text")
 
 with t_ibov:
-    cod_t_ibov = construir_indicador_teste_agressao(df_acoes, "Nivel_IBOV", ibov_atual, cw_ibov, pw_ibov, gf_ibov, 350, 0.2, "IBOV", 20000, 30000, 40000, simplificado=False)
-    st.download_button("📥 Baixar Teste IBOV + Agressão (.txt)", cod_t_ibov, "Teste_IBOV_Agressao_Profit.txt", "text/plain", key="btn_teste_ibov")
-    st.code(cod_t_ibov, language="text")
+    ct_ibov = construir_indicador_teste_agressao(cod_ibov, 20000, 30000, 40000)
+    st.download_button("📥 Baixar Teste IBOV + Agressão (.txt)", ct_ibov, "Teste_IBOV_Agressao_Profit.txt", "text/plain", key="btn_teste_ibov_f")
+    st.code(ct_ibov, language="text")
 
 with t_ifnc:
-    cod_t_ifnc = construir_indicador_teste_agressao(df_bancos, "Nivel_IFNC", ifnc_atual, cw_ifnc, pw_ifnc, 0, 70, 0.2, "IFNC", 20000, 30000, 40000, simplificado=False)
-    st.download_button("📥 Baixar Teste IFNC + Agressão (.txt)", cod_t_ifnc, "Teste_IFNC_Agressao_Profit.txt", "text/plain", key="btn_teste_ifnc")
-    st.code(cod_t_ifnc, language="text")
+    ct_ifnc = construir_indicador_teste_agressao(cod_ifnc, 20000, 30000, 40000)
+    st.download_button("📥 Baixar Teste IFNC + Agressão (.txt)", ct_ifnc, "Teste_IFNC_Agressao_Profit.txt", "text/plain", key="btn_teste_ifnc_f")
+    st.code(ct_ifnc, language="text")
 
 with t_wdo:
-    cod_t_wdo = construir_indicador_teste_agressao(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", 5000, 10000, 15000, simplificado=True)
-    st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", cod_t_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo")
-    st.code(cod_t_wdo, language="text")
+    ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
+    st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
+    st.code(ct_wdo, language="text")
