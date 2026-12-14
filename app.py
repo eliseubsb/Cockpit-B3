@@ -163,6 +163,8 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
     dolar_reg = list()
     fonte_str = "Modelo Quantitativo + Live"
     mapa_pref = {k[:4]: k for k in ATIVOS_B3.keys()}
+    mapa_pref["BOVB"] = "BOVA11"
+    mapa_pref["BOV1"] = "BOVA11"
 
     if arquivo_upload is not None:
         nome_arq = arquivo_upload.name.upper()
@@ -184,7 +186,8 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                 tk = linha[12:24].strip()
                 tp_m = linha[24:27].strip()
                 premio = int(linha[108:121]) / 100.0
-                vol = int(linha[152:170])
+                tot_neg = int(linha[147:152])
+                qtd_titulos = int(linha[152:170])
                 strike = int(linha[188:201]) / 100.0
                 venc_str = linha[202:210].strip()
 
@@ -194,12 +197,12 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                 if tp_m in ("070", "080"):
                     venc = pd.to_datetime(venc_str, format="%Y%m%d")
                     dte = max(int(np.busday_count(hoje.date(), venc.date())), 1)
-                    if dte > 45:
+                    if dte > 75:
                         continue
                     T = dte / 252.0
                     tipo = "Call" if tp_m == "070" else "Put"
                     sinal = 1 if tipo == "Call" else -1
-                    qtd_efetiva = max(vol, 1)
+                    qtd_efetiva = max(qtd_titulos, tot_neg * 100, 100)
 
                     pref = tk[:4]
                     if pref in mapa_pref:
@@ -211,20 +214,21 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                             acoes_reg.append({
                                 "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
                                 "Dist_%": ((strike / sa) - 1.0) * 100.0, "Tipo": tipo,
-                                "Contratos": vol,
+                                "Contratos": qtd_efetiva,
                                 "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
                                 "DEX": qtd_efetiva * delta * sa / 1e6
                             })
-                    elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                    elif (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                         _, delta, gamma = gregas_bs(max(premio, 0.5), wdo_pts, strike, T, 0.075, tipo, 0.145)
                         dolar_reg.append({
                             "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
-                            "Contratos": vol,
+                            "Contratos": qtd_efetiva,
                             "GEX": sinal * qtd_efetiva * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
                             "DEX": qtd_efetiva * delta * wdo_pts * 10.0 / 1e6
                         })
             if acoes_reg or dolar_reg:
                 fonte_str = f"B3 Oficial ZIP ({data_arq})"
+
         elif nome_arq.endswith(".CSV"):
             raw_bytes = arquivo_upload.read()
             texto_csv = raw_bytes.decode("latin1", errors="ignore")
