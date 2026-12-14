@@ -47,7 +47,6 @@ ATIVOS_B3 = {
     "WEGE3":  {"yf": "WEGE3.SA",  "grupo": "IBOV", "spot_fb": 52.00,  "peso": 0.05, "iv": 0.26},
     "BOVA11": {"yf": "BOVA11.SA", "grupo": "IBOV", "spot_fb": 161.00, "peso": 0.26, "iv": 0.21},
 }
-
 def preco_bs(S, K, T, r, sigma, tipo):
     d1 = (np.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * np.sqrt(T))
     d2 = d1 - sigma * np.sqrt(T)
@@ -78,23 +77,27 @@ def inferir_tipo_b3(ticker, col_tipo=""):
     if len(tk_clean) >= 5 and tk_clean[4] in "MNOPQRSTUVWX":
         return "Put"
     return "Call"
+
 @st.cache_data(ttl=180)
 def buscar_mercado_global():
     spots = {}
+    vars_pct = {}
     token_brapi = st.secrets.get("BRAPI_TOKEN", "").strip()
     usou_brapi = False
     base_brapi = "/".join(["https://brapi.dev", "api", "quote"])
 
     if token_brapi:
-        for tk in ("VALE3", "PETR4", "ITUB4", "BBDC4", "B3SA3", "BOVA11"):
+        for tk in ATIVOS_B3.keys():
             try:
                 r = requests.get(f"{base_brapi}/{tk}?token={token_brapi}", timeout=6)
                 if r.status_code == 200:
                     res = r.json().get("results", [])
                     if res:
                         px = float(res[0].get("regularMarketPrice") or 0)
+                        chg = float(res[0].get("regularMarketChangePercent") or 0)
                         if px > 0:
                             spots[tk] = px
+                            vars_pct[tk] = chg
                             usou_brapi = True
             except Exception:
                 pass
@@ -102,10 +105,21 @@ def buscar_mercado_global():
     for tk, cfg in ATIVOS_B3.items():
         if tk not in spots or spots[tk] <= 0:
             try:
-                h = yf.Ticker(cfg["yf"]).history(period="1d")
-                spots[tk] = float(h["Close"].iloc[-1]) if not h.empty else cfg["spot_fb"]
+                h = yf.Ticker(cfg["yf"]).history(period="5d")
+                if len(h) >= 2:
+                    ult = float(h["Close"].iloc[-1])
+                    ant = float(h["Close"].iloc[-2])
+                    spots[tk] = ult
+                    vars_pct[tk] = ((ult / ant) - 1.0) * 100.0
+                elif len(h) == 1:
+                    spots[tk] = float(h["Close"].iloc[-1])
+                    vars_pct[tk] = 0.0
+                else:
+                    spots[tk] = cfg["spot_fb"]
+                    vars_pct[tk] = 0.0
             except Exception:
                 spots[tk] = cfg["spot_fb"]
+                vars_pct[tk] = 0.0
 
     def pegar_indice(simbolo, fb):
         if token_brapi and simbolo in ("^BVSP", "^IFNC"):
@@ -131,10 +145,16 @@ def buscar_mercado_global():
             pass
         return fb, 0.0
 
-    ibov_p, ibov_v = pegar_indice("^BVSP", 165000.0)
-    ifnc_p, ifnc_v = pegar_indice("^IFNC", 15200.0)
-    usd_p, usd_v = pegar_indice("USDBRL=X", 5.785)
+    ibov_p, ibov_v = pegar_indice("^BVSP", 163550.0)
+    usd_p, usd_v = pegar_indice("USDBRL=X", 5.775)
     ewz_p, ewz_v = pegar_indice("EWZ", 28.50)
+
+    ifnc_p, ifnc_v = pegar_indice("^IFNC", 0.0)
+    if ifnc_p <= 1000:
+        bancos_ifnc = [k for k, v in ATIVOS_B3.items() if v["grupo"] == "IFNC"]
+        var_pond = sum(vars_pct.get(b, 0.0) * ATIVOS_B3[b]["peso"] for b in bancos_ifnc)
+        ifnc_v = var_pond
+        ifnc_p = round(16300.0 * (1.0 + var_pond / 100.0), 0)
 
     return spots, (ibov_p, ibov_v), (ifnc_p, ifnc_v), (round(usd_p * 1000.0, 1), usd_v), (ewz_p, ewz_v), usou_brapi
 def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
@@ -288,7 +308,6 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                         })
             if acoes_reg or dolar_reg:
                 fonte_str = f"B3 Oficial CSV ({hoje.strftime('%d/%m/%Y')})"
-
         elif nome_arq.endswith(".PDF"):
             reader = PdfReader(io.BytesIO(arquivo_upload.read()))
             texto_pdf = "\n".join(page.extract_text() or "" for page in reader.pages)
@@ -332,6 +351,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                     })
             if acoes_reg or dolar_reg:
                 fonte_str = f"B3 Boletim PDF ({hoje.strftime('%d/%m/%Y')})"
+
     if not acoes_reg:
         np.random.seed(42)
         for ativo, cfg in ATIVOS_B3.items():
@@ -374,7 +394,6 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                     })
 
     return pd.DataFrame(acoes_reg), pd.DataFrame(dolar_reg), fonte_str
-
 col_b1, col_b2 = st.columns([1.2, 2.8])
 with col_b1:
     if st.button("🔄 Atualizar Preços Agora (Brapi)"):
@@ -388,13 +407,14 @@ tag_api = "Brapi.dev Conectada ✅" if usou_brapi else "Yahoo Finance (Configure
 
 c_top1, c_top2, c_top3, c_top4 = st.columns(4)
 with c_top1:
-    win_atual = st.number_input("WIN Futuro (Pts)", value=int(round(ibov_auto * 1.015)), step=50)
+    win_atual = st.number_input("WIN Futuro (Pts)", value=int(round(ibov_auto)), step=50)
 with c_top2:
     ibov_atual = st.number_input("IBOV À Vista (Pts)", value=int(round(ibov_auto)), step=100)
 with c_top3:
     ifnc_atual = st.number_input("IFNC Bancos (Pts)", value=int(round(ifnc_auto)), step=50)
 with c_top4:
     wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
+
 df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
 
 df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
@@ -422,7 +442,6 @@ dex_wdo = df_dolar["DEX"].sum()
 cw_wdo = int(df_dolar[df_dolar["Tipo"] == "Call"].groupby("Nivel_WDO")["GEX"].sum().idxmax())
 pw_wdo = int(df_dolar[df_dolar["Tipo"] == "Put"].groupby("Nivel_WDO")["GEX"].sum().idxmin())
 gf_wdo = int(df_dolar.groupby("Nivel_WDO")["GEX"].sum().abs().idxmin())
-
 score_alta = 0
 sinais_lista = []
 
@@ -553,7 +572,6 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
     y_labels = [fmt_y.format(nv).replace(",", ".") for nv in grp_s[col_nivel]]
     spot_idx = int(np.abs(grp_s[col_nivel] - spot_ref).argmin())
     spot_txt = f"SPOT: {fmt_y.format(spot_ref).replace(',', '.')}"
-
     max_x = max(grp_s["DEX"].abs().max(), grp_s["GEX"].abs().max(), 0.2) * 2.35
 
     anotacoes = []
@@ -571,42 +589,28 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         ))
 
     fig = go.Figure()
-    fig.add_trace(go.Bar(
-        y=y_labels, x=grp_s["DEX"], orientation="h", name="DEX",
-        marker_color=["rgba(0, 230, 118, 0.32)" if v >= 0 else "rgba(255, 145, 0, 0.32)" for v in grp_s["DEX"]]
-    ))
-    fig.add_trace(go.Bar(
-        y=y_labels, x=grp_s["GEX"], orientation="h", name="GEX", width=0.45,
-        marker_color=["#AA00FF" if v >= 0 else "#FFD600" for v in grp_s["GEX"]]
-    ))
-    fig.add_hline(
-        y=spot_idx, line_dash="dash", line_color="#00E5FF", line_width=2,
-        annotation_text=spot_txt, annotation_position="top left",
-        annotation_font=dict(color="#00E5FF", size=11)
-    )
+    fig.add_trace(go.Bar(y=y_labels, x=grp_s["DEX"], orientation="h", name="DEX", marker_color=["rgba(0, 230, 118, 0.32)" if v >= 0 else "rgba(255, 145, 0, 0.32)" for v in grp_s["DEX"]]))
+    fig.add_trace(go.Bar(y=y_labels, x=grp_s["GEX"], orientation="h", name="GEX", width=0.45, marker_color=["#AA00FF" if v >= 0 else "#FFD600" for v in grp_s["GEX"]]))
+    fig.add_hline(y=spot_idx, line_dash="dash", line_color="#00E5FF", line_width=2, annotation_text=spot_txt, annotation_position="top left", annotation_font=dict(color="#00E5FF", size=11))
     fig.update_layout(
         title=dict(text=titulo_graf, font=dict(size=14, color="#FFFFFF")),
-        paper_bgcolor="#090C10", plot_bgcolor="#0D1117",
-        font=dict(color="#F8FAFC", size=12),
+        paper_bgcolor="#090C10", plot_bgcolor="#0D1117", font=dict(color="#F8FAFC", size=12),
         barmode="overlay", showlegend=False, height=820,
         xaxis=dict(range=[-max_x, max_x], gridcolor="#1C2128", zerolinecolor="#475569", tickfont=dict(size=11, color="#CBD5E1")),
         yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=10, color="#FFFFFF")),
-        annotations=anotacoes,
-        margin=dict(l=72, r=20, t=45, b=25)
+        annotations=anotacoes, margin=dict(l=72, r=20, t=45, b=25)
     )
     return fig
 
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
     st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8_final")
-
 with g_row1_c2:
     st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_IBOV", ibov_atual, "2️⃣ IBOV À VISTA (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ibov_8_final")
 
 g_row2_c1, g_row2_c2 = st.columns(2)
 with g_row2_c1:
     st.plotly_chart(plotar_grafico_strikes_8pct(df_bancos, "Nivel_IFNC", ifnc_atual, "3️⃣ IFNC BANCOS (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_ifnc_8_final")
-
 with g_row2_c2:
     st.plotly_chart(plotar_grafico_strikes_8pct(df_dolar, "Nivel_WDO", wdo_atual, "4️⃣ DÓLAR FUTURO WDO (±8%) • DEX (GEX)", "{:.0f}"), use_container_width=True, key="graf_wdo_8_final")
 
@@ -662,12 +666,7 @@ def fmt_ntsl_val(v):
 
 def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf_n, min_dist, tick_mult, tag_ativo, simplificado=False):
     sub_8pct = df_base[df_base[col_nivel].between(spot_ref * 0.92, spot_ref * 1.08)]
-    grp_p = sub_8pct.groupby(col_nivel).agg(
-        GEX=("GEX", "sum"),
-        DEX=("DEX", "sum"),
-        Contratos=("Contratos", "sum")
-    ).reset_index().sort_values(col_nivel)
-
+    grp_p = sub_8pct.groupby(col_nivel).agg(GEX=("GEX", "sum"), DEX=("DEX", "sum"), Contratos=("Contratos", "sum")).reset_index().sort_values(col_nivel)
     grp_p["Forca"] = grp_p["GEX"].abs() * 10 + grp_p["DEX"].abs() + grp_p["Contratos"] / 100000.0
 
     def filtrar_dist(sub_df):
@@ -751,29 +750,19 @@ begin
 {linhas_txt}    linesDrawn := true;
   end;
 end;"""
-
-aba_win, aba_ibov, aba_ifnc, aba_wdo = st.tabs([
-    "1️⃣ WIN Futuro (±8%)",
-    "2️⃣ IBOV À Vista (±8%)",
-    "3️⃣ IFNC Bancos (±8%)",
-    "4️⃣ Dólar Futuro WDO (±8%)"
-])
-
+aba_win, aba_ibov, aba_ifnc, aba_wdo = st.tabs(["1️⃣ WIN Futuro (±8%)", "2️⃣ IBOV À Vista (±8%)", "3️⃣ IFNC Bancos (±8%)", "4️⃣ Dólar Futuro WDO (±8%)"])
 with aba_win:
     cod_win = construir_codigo_profit_cockpit(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 350, 0.2, "WIN", simplificado=True)
     st.download_button("📥 Baixar Indicador WIN ±8% (.txt)", cod_win, "Cockpit_WIN_8pct_Profit.txt", "text/plain", key="btn_dl_win8_final")
     st.code(cod_win, language="text")
-
 with aba_ibov:
     cod_ibov = construir_codigo_profit_cockpit(df_acoes, "Nivel_IBOV", ibov_atual, cw_ibov, pw_ibov, gf_ibov, 350, 0.2, "IBOV", simplificado=False)
     st.download_button("📥 Baixar Indicador IBOV ±8% (.txt)", cod_ibov, "Cockpit_IBOV_8pct_Profit.txt", "text/plain", key="btn_dl_ibov8_final")
     st.code(cod_ibov, language="text")
-
 with aba_ifnc:
     cod_ifnc = construir_codigo_profit_cockpit(df_bancos, "Nivel_IFNC", ifnc_atual, cw_ifnc, pw_ifnc, 0, 70, 0.2, "IFNC", simplificado=False)
     st.download_button("📥 Baixar Indicador IFNC ±8% (.txt)", cod_ifnc, "Cockpit_IFNC_8pct_Profit.txt", "text/plain", key="btn_dl_ifnc8_final")
     st.code(cod_ifnc, language="text")
-
 with aba_wdo:
     cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", simplificado=True)
     st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8_final")
@@ -829,28 +818,19 @@ var
   Fator, SpotPlot : float;""", cabecalho_novo)
     return cod_mod[:-4] + bloco_agressao
 
-t_win, t_ibov, t_ifnc, t_wdo = st.tabs([
-    "🧪 Teste WIN + Agressão",
-    "🧪 Teste IBOV + Agressão",
-    "🧪 Teste IFNC + Agressão",
-    "🧪 Teste WDO + Agressão"
-])
-
+t_win, t_ibov, t_ifnc, t_wdo = st.tabs(["🧪 Teste WIN + Agressão", "🧪 Teste IBOV + Agressão", "🧪 Teste IFNC + Agressão", "🧪 Teste WDO + Agressão"])
 with t_win:
     ct_win = construir_indicador_teste_agressao(cod_win, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste WIN + Agressão (.txt)", ct_win, "Teste_WIN_Agressao_Profit.txt", "text/plain", key="btn_teste_win_f")
     st.code(ct_win, language="text")
-
 with t_ibov:
     ct_ibov = construir_indicador_teste_agressao(cod_ibov, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste IBOV + Agressão (.txt)", ct_ibov, "Teste_IBOV_Agressao_Profit.txt", "text/plain", key="btn_teste_ibov_f")
     st.code(ct_ibov, language="text")
-
 with t_ifnc:
     ct_ifnc = construir_indicador_teste_agressao(cod_ifnc, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste IFNC + Agressão (.txt)", ct_ifnc, "Teste_IFNC_Agressao_Profit.txt", "text/plain", key="btn_teste_ifnc_f")
     st.code(ct_ifnc, language="text")
-
 with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
