@@ -718,27 +718,27 @@ def construir_codigo_profit_cockpit(df_base, col_nivel, spot_ref, cw_n, pw_n, gf
                 tag, cor = "SHORT GEX (-)", "clYellow"
             rot = f"{tag} | GEX: {g_fmt} | DEX: {d_fmt} | {ct_k}k Cts"
 
-            expr_preco = f"Round(({nv:.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({nv:.1f} * Fator) / 5) * 5"
-     linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
+        expr_preco = f"Round(({nv:.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({nv:.1f} + DeltaPts) / 5) * 5"
+        linhas_txt += f'    HorizontalLineCustom({expr_preco}, {cor}, {esp}, {est}, "{rot}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
 
- spot_expr = f"Round(({float(spot_ref):.1f} * Fator) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} * Fator) / 5) * 5"
+    spot_expr = f"Round(({float(spot_ref):.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} + DeltaPts) / 5) * 5"
 
     return f"""// =========================================================================
-// COCKPIT B3 • INDICADOR {tag_ativo} (±8% + CALIBRACAO ABERTURA PROFIT PRO)
+// COCKPIT B3 • INDICADOR {tag_ativo} (±8% + DESLOCAMENTO FIXO EM PONTOS)
 // Fonte: {fonte_dados}
 // =========================================================================
 input
-  Abertura_Pregao(0); // Digite a abertura as 08:58 ou deixe 0 para manter base
+  Abertura_Pregao(0); // Digite a abertura exata ou deixe 0 para manter base
 
 var
   linesDrawn : boolean;
-  Fator, SpotPlot : float;
+  DeltaPts, SpotPlot : float;
 
 begin
   if (Abertura_Pregao > 0) then
-    Fator := Abertura_Pregao / {float(spot_ref):.1f}
+    DeltaPts := Abertura_Pregao - {float(spot_ref):.1f}
   else
-    Fator := 1.0;
+    DeltaPts := 0.0;
 
   SpotPlot := {spot_expr};
   Plot(SpotPlot);
@@ -750,6 +750,7 @@ begin
 {linhas_txt}    linesDrawn := true;
   end;
 end;"""
+
 aba_win, aba_ibov, aba_ifnc, aba_wdo = st.tabs(["1️⃣ WIN Futuro (±8%)", "2️⃣ IBOV À Vista (±8%)", "3️⃣ IFNC Bancos (±8%)", "4️⃣ Dólar Futuro WDO (±8%)"])
 with aba_win:
     cod_win = construir_codigo_profit_cockpit(df_acoes, "Nivel_WIN", win_atual, cw_win, pw_win, gf_win, 350, 0.2, "WIN", simplificado=True)
@@ -774,14 +775,14 @@ st.caption("Indicador separado para testes: Amarelo (20k–29.999) • Ciano (30
 
 def construir_indicador_teste_agressao(cod_base, agr1=20000, agr2=30000, agr3=40000):
     cabecalho_novo = f"""input
-  Abertura_Pregao(0);       // Digite a abertura as 08:58 ou deixe 0
+  Abertura_Pregao(0);       // Digite a abertura exata ou deixe 0
   Agressao_Nivel_1({agr1}); // Amarelo: de Nivel 1 ate Nivel 2 - 1
   Agressao_Nivel_2({agr2}); // Ciano:   de Nivel 2 ate Nivel 3 - 1
   Agressao_Nivel_3({agr3}); // Fuscia:  a partir de Nivel 3 em diante
 
 var
   linesDrawn : boolean;
-  Fator, SpotPlot, AccSaldo, SaldoCandle, AbsSaldo : float;"""
+  DeltaPts, SpotPlot, AccSaldo, SaldoCandle, AbsSaldo : float;"""
 
     bloco_agressao = """
   // Detector de Agressao Liquida no Candle (1 Minuto)
@@ -811,11 +812,11 @@ var
 end;"""
 
     cod_mod = cod_base.replace("""input
-  Abertura_Pregao(0); // Digite a abertura as 08:58 ou deixe 0 para manter base
+  Abertura_Pregao(0); // Digite a abertura exata ou deixe 0 para manter base
 
 var
   linesDrawn : boolean;
-  Fator, SpotPlot : float;""", cabecalho_novo)
+  DeltaPts, SpotPlot : float;""", cabecalho_novo)
     return cod_mod[:-4] + bloco_agressao
 
 t_win, t_ibov, t_ifnc, t_wdo = st.tabs(["🧪 Teste WIN + Agressão", "🧪 Teste IBOV + Agressão", "🧪 Teste IFNC + Agressão", "🧪 Teste WDO + Agressão"])
