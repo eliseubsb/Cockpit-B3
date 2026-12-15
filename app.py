@@ -844,3 +844,86 @@ with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
     st.code(ct_wdo, language="text")
+
+
+st.write("")
+st.markdown("### 📊 HISTÓRICO DE FLUXO: ENTRADA VS. SAÍDA DE VOLUME (COMPARADOR D-1 × D0)")
+st.caption("Compare o arquivo de Ontem (D-1) com o de Hoje (D0) para descobrir onde entrou defesa nova (Verde) e onde desmontaram posicao (Vermelho).")
+
+col_hist1, col_hist2 = st.columns(2)
+with col_hist1:
+    arq_d1 = st.file_uploader("1️⃣ Arquivo Anterior (Ontem / D-1):", type=["zip", "csv"], key="up_hist_d1")
+with col_hist2:
+    arq_d0 = st.file_uploader("2️⃣ Arquivo Atual (Hoje / D0):", type=["zip", "csv"], key="up_hist_d0")
+
+if arq_d1 is not None and arq_d0 is not None:
+    df_ac_1, df_dol_1, f_d1 = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_d1)
+    df_ac_0, df_dol_0, f_d0 = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_d0)
+
+    df_ac_1["Nivel_WIN"] = ((win_atual * (1 + df_ac_1["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
+    df_ac_0["Nivel_WIN"] = ((win_atual * (1 + df_ac_0["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
+
+    def plotar_delta_volume(df_ant, df_atu, col_niv, spot_ref, titulo_d, fmt_n="{:,.0f}"):
+        s1 = df_ant[df_ant[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
+        s0 = df_atu[df_atu[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
+        idx_comum = sorted(list(set(s1.index).union(set(s0.index))))
+        diff_vol = pd.Series([s0.get(k, 0) - s1.get(k, 0) for k in idx_comum], index=idx_comum)
+
+        if diff_vol.empty:
+            return go.Figure(), pd.DataFrame()
+
+        y_lbl = [fmt_n.format(k).replace(",", ".") for k in diff_vol.index]
+        spot_i = int(np.abs(np.array(diff_vol.index) - spot_ref).argmin())
+        max_v = max(float(np.percentile(diff_vol.abs(), 92)), 100.0) * 2.2
+
+        anot = []
+        for i, val in enumerate(diff_vol.values):
+            if val == 0:
+                continue
+            pos = val > 0
+            txt_v = f"<b>{val/1000:+.1f}k</b>" if abs(val) >= 1000 else f"<b>{val:+.0f}</b>"
+            anot.append(dict(
+                x=val + (max_v * 0.03 if pos else -max_v * 0.03), y=i, text=txt_v,
+                xanchor="left" if pos else "right", yanchor="middle", showarrow=False,
+                font=dict(size=10, color="#00E676" if pos else "#FF5252")
+            ))
+
+        fig_dv = go.Figure(go.Bar(
+            y=y_lbl, x=diff_vol.values, orientation="h",
+            marker_color=["#00E676" if v >= 0 else "#FF1744" for v in diff_vol.values]
+        ))
+        fig_dv.add_hline(y=spot_i, line_dash="dash", line_color="#00E5FF", line_width=2, annotation_text=f"ATUAL: {fmt_n.format(spot_ref).replace(',', '.')}", annotation_position="top left", annotation_font=dict(color="#00E5FF", size=11))
+        fig_dv.update_layout(
+            title=dict(text=titulo_d, font=dict(size=14, color="#FFFFFF")),
+            paper_bgcolor="#090C10", plot_bgcolor="#0D1117", font=dict(color="#F8FAFC", size=12),
+            height=720, showlegend=False,
+            xaxis=dict(range=[-max_v, max_v], gridcolor="#1C2128", zerolinecolor="#475569"),
+            yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=10, color="#FFFFFF")),
+            annotations=anot, margin=dict(l=70, r=20, t=45, b=25)
+        )
+
+        top_in = diff_vol.nlargest(4)
+        top_out = diff_vol.nsmallest(4)
+        res_list = []
+        for k, v in top_in.items():
+            if v > 0:
+                res_list.append({"Nível": fmt_n.format(k).replace(",", "."), "Variação": f"+{v:,.0f} cts".replace(",", "."), "Leitura": "🟢 Entrada Forte (Nova Defesa / Ímã)"})
+        for k, v in top_out.items():
+            if v < 0:
+                res_list.append({"Nível": fmt_n.format(k).replace(",", "."), "Variação": f"{v:,.0f} cts".replace(",", "."), "Leitura": "🔴 Saída Forte (Desmontagem / Alvo Batido)"})
+        return fig_dv, pd.DataFrame(res_list)
+
+    hd1, hd2 = st.columns(2)
+    with hd1:
+        fg_win_d, tb_win_d = plotar_delta_volume(df_ac_1, df_ac_0, "Nivel_WIN", win_atual, "WIN: Entrada (+) vs Saída (-) de Volume", "{:,.0f}")
+        st.plotly_chart(fg_win_d, use_container_width=True, key="graf_delta_win")
+        if not tb_win_d.empty:
+            st.dataframe(tb_win_d, use_container_width=True, hide_index=True)
+
+    with hd2:
+        fg_wdo_d, tb_wdo_d = plotar_delta_volume(df_dol_1, df_dol_0, "Nivel_WDO", wdo_atual, "WDO: Entrada (+) vs Saída (-) de Volume", "{:.0f}")
+        st.plotly_chart(fg_wdo_d, use_container_width=True, key="graf_delta_wdo")
+        if not tb_wdo_d.empty:
+            st.dataframe(tb_wdo_d, use_container_width=True, hide_index=True)
+else:
+    st.info("⬆️ Suba os dois arquivos da B3 acima (Ontem e Hoje) para visualizar onde entrou e onde saiu dinheiro por faixa de preço.")
