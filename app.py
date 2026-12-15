@@ -17,6 +17,7 @@ st.markdown("""
 <style>
     .stApp { background-color: #090C10; color: #E2E8F0; }
     label[data-testid="stWidgetLabel"] p { color: #E2E8F0 !important; font-weight: 600 !important; }
+    div[role="radiogroup"] label p { color: #FFFFFF !important; font-weight: 600 !important; }
     div.stButton > button { background-color: #1B2838 !important; color: #58A6FF !important; border: 1px solid #30363D !important; font-weight: 700 !important; }
     .kpi-card {
         background-color: #11161D;
@@ -168,6 +169,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
 
     if arquivo_upload is not None:
         nome_arq = arquivo_upload.name.upper()
+        arquivo_upload.seek(0)
 
         if nome_arq.endswith(".ZIP"):
             with zipfile.ZipFile(io.BytesIO(arquivo_upload.read())) as z:
@@ -228,7 +230,6 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                         })
             if acoes_reg or dolar_reg:
                 fonte_str = f"B3 Oficial ZIP ({data_arq})"
-
         elif nome_arq.endswith(".CSV"):
             raw_bytes = arquivo_upload.read()
             texto_csv = raw_bytes.decode("latin1", errors="ignore")
@@ -281,7 +282,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                             dte = max(int(np.busday_count(hoje.date(), venc.date())), 1)
                         except Exception:
                             dte = 12
-                    if dte > 45:
+                    if dte > 75:
                         continue
 
                     T = dte / 252.0
@@ -302,7 +303,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                                 "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
                                 "DEX": qtd_efetiva * delta * sa / 1e6
                             })
-                    elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                    elif (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                         _, delta, gamma = gregas_bs(max(premio, 0.5), wdo_pts, strike, T, 0.075, tipo, 0.145)
                         dolar_reg.append({
                             "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
@@ -345,7 +346,7 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                             "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
                             "DEX": qtd_efetiva * delta * sa / 1e6
                         })
-                elif tk.startswith("DOL") and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                elif (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                     _, delta, gamma = gregas_bs(1.0, wdo_pts, strike, T, 0.075, tipo, 0.145)
                     dolar_reg.append({
                         "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
@@ -609,7 +610,6 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
     )
     return fig
 
-
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
     st.plotly_chart(plotar_grafico_strikes_8pct(df_acoes, "Nivel_WIN", win_atual, "1️⃣ WIN FUTURO (±8%) • DEX (GEX)", "{:,.0f}"), use_container_width=True, key="graf_win_8_final")
@@ -662,7 +662,7 @@ with g_col3:
 
 st.write("")
 st.markdown("### 📟 GERADORES PROFIT PRO — 4 ABAS (±8% ACIMA E ABAIXO DO FECHAMENTO)")
-st.caption("Cada aba gera toda a grade de ±8% ja com o parametro 'Abertura_Pregao(0)' editavel direto no grafico do Profit.")
+st.caption("Cada aba gera toda a grade de ±8% ja com o parametro 'Abertura_Pregao(0)' por deslocamento fixo em pontos.")
 
 def fmt_ntsl_val(v):
     vr = v * 1e6
@@ -776,7 +776,6 @@ with aba_wdo:
     cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", simplificado=True)
     st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8_final")
     st.code(cod_wdo, language="text")
-
 st.write("")
 st.markdown("### 🧪 GERADOR DE TESTE • STRIKES (±8%) + AGRESSÃO EDITÁVEL (1 MINUTO)")
 st.caption("Indicador separado para testes: Amarelo (20k–29.999) • Ciano (30k–39.999) • Fúcsia (40k+) com níveis de agressão editáveis nos parâmetros do Profit.")
@@ -836,15 +835,16 @@ with t_ibov:
     ct_ibov = construir_indicador_teste_agressao(cod_ibov, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste IBOV + Agressão (.txt)", ct_ibov, "Teste_IBOV_Agressao_Profit.txt", "text/plain", key="btn_teste_ibov_f")
     st.code(ct_ibov, language="text")
+
 with t_ifnc:
     ct_ifnc = construir_indicador_teste_agressao(cod_ifnc, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste IFNC + Agressão (.txt)", ct_ifnc, "Teste_IFNC_Agressao_Profit.txt", "text/plain", key="btn_teste_ifnc_f")
     st.code(ct_ifnc, language="text")
+
 with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
     st.code(ct_wdo, language="text")
-
 
 st.write("")
 st.markdown("### 📊 HISTÓRICO DE FLUXO: ENTRADA VS. SAÍDA DE VOLUME (DIÁRIO • SEMANAL • MENSAL)")
@@ -870,15 +870,21 @@ if arq_mensal is not None:
 
 if arq_hoje is not None and opcoes_comp:
     modo_comp = st.radio("Selecione a base de comparação contra Hoje (D0):", opcoes_comp, horizontal=True)
+    eh_mensal_fechado = False
     if "Diário" in modo_comp:
         arq_base_sel, tag_base = arq_ontem, "Ontem (D-1)"
     elif "Semanal" in modo_comp:
         arq_base_sel, tag_base = arq_semanal, "Semanal (D-5)"
     else:
-        arq_base_sel, tag_base = arq_mensal, "Mensal (D-21)"
+        arq_base_sel, tag_base = arq_mensal, "Média Diária Mensal (M-1)"
+        eh_mensal_fechado = arq_mensal.name.upper().startswith("COTAHIST_M")
 
     df_ac_1, df_dol_1, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_base_sel)
     df_ac_0, df_dol_0, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_hoje)
+
+    if eh_mensal_fechado:
+        df_ac_1["Contratos"] = df_ac_1["Contratos"] / 20.0
+        df_dol_1["Contratos"] = df_dol_1["Contratos"] / 20.0
 
     df_ac_1["Nivel_WIN"] = ((win_atual * (1 + df_ac_1["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
     df_ac_0["Nivel_WIN"] = ((win_atual * (1 + df_ac_0["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
@@ -945,5 +951,99 @@ if arq_hoje is not None and opcoes_comp:
         st.plotly_chart(fg_wdo_d, use_container_width=True, key="graf_delta_wdo")
         if not tb_wdo_d.empty:
             st.dataframe(tb_wdo_d, use_container_width=True, hide_index=True)
+
+    st.write("")
+    st.markdown("#### 📟 GERADORES PROFIT PRO — FLUXO DE ENTRADA (+) E SAÍDA (-) DE VOLUME")
+    st.caption("Plota no Profit Pro os maiores pontos de entrada (Verde) e saida (Vermelho) de volume do periodo selecionado, com deslocamento fixo em pontos.")
+
+    def gerar_ntsl_fluxo_comparador(df_ant, df_atu, col_niv, spot_ref, tick_mult, tag_ativo, tag_per, eh_mensal=False):
+        s1 = df_ant[df_ant[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
+        s0 = df_atu[df_atu[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
+        if eh_mensal:
+            s1 = s1 / 20.0
+        idx_comum = sorted(list(set(s1.index).union(set(s0.index))))
+        diff_vol = pd.Series([s0.get(k, 0) - s1.get(k, 0) for k in idx_comum], index=idx_comum)
+
+        if diff_vol.empty:
+            return "// Sem dados suficientes para gerar linhas."
+
+        top_entradas = diff_vol[diff_vol > 0].nlargest(12)
+        top_saidas = diff_vol[diff_vol < 0].nsmallest(12)
+        selecionados = pd.concat([top_entradas, top_saidas]).sort_index(ascending=False)
+        max_abs = max(selecionados.abs().max(), 1.0)
+
+        linhas_flx = ""
+        for nv_f, val_f in selecionados.items():
+            esp = int(np.clip(round((abs(val_f) / max_abs) * 4), 1, 4))
+            est = 0 if esp >= 3 else 1
+            val_k = f"{val_f/1000:+.1f}k".replace(".", ",") if abs(val_f) >= 1000 else f"{val_f:+.0f}"
+            if val_f > 0:
+                cor_f = "clLime"
+                rot_f = f"ENTRADA VOL ({tag_per}) | {val_k} Cts"
+            else:
+                cor_f = "clRed"
+                rot_f = f"SAIDA VOL ({tag_per}) | {val_k} Cts"
+
+            expr_p = f"Round(({float(nv_f):.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(nv_f):.1f} + DeltaPts) / 5) * 5"
+            linhas_flx += f'    HorizontalLineCustom({expr_p}, {cor_f}, {esp}, {est}, "{rot_f}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
+
+        spot_e = f"Round(({float(spot_ref):.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} + DeltaPts) / 5) * 5"
+
+        return f"""// =========================================================================
+// COCKPIT B3 • FLUXO ENTRADA/SAIDA {tag_ativo} - {tag_per} (PROFIT PRO)
+// Verde = Entrada de Volume Novo | Vermelho = Saida / Desmontagem
+// =========================================================================
+input
+  Abertura_Pregao(0); // Digite a abertura exata ou deixe 0 para manter base
+
+var
+  linesDrawn : boolean;
+  DeltaPts, SpotPlot : float;
+
+begin
+  if (Abertura_Pregao > 0) then
+    DeltaPts := Abertura_Pregao - {float(spot_ref):.1f}
+  else
+    DeltaPts := 0.0;
+
+  SpotPlot := {spot_e};
+  Plot(SpotPlot);
+  SetPlotColor(1, clAqua);
+  SetPlotWidth(1, 2);
+
+  if (not linesDrawn) then
+  begin
+{linhas_flx}    linesDrawn := true;
+  end;
+end;"""
+
+    aba_flx_d, aba_flx_s, aba_flx_m = st.tabs([
+        "📅 Indicador Diário (Hoje × Ontem)",
+        "📆 Indicador Semanal (Hoje × Semana)",
+        "🗓️ Indicador Mensal (Hoje × Mês)"
+    ])
+
+    def renderizar_aba_fluxo(arq_ref, nome_per, eh_m=False, sufixo_key="d"):
+        if arq_ref is None:
+            st.warning(f"Suba o arquivo **{nome_per}** na caixinha correspondente acima para gerar os códigos WIN e WDO deste período.")
+            return
+        df_a_ref, df_d_ref, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_ref)
+        df_a_ref["Nivel_WIN"] = ((win_atual * (1 + df_a_ref["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
+        c_f1, c_f2 = st.columns(2)
+        with c_f1:
+            ntsl_win_f = gerar_ntsl_fluxo_comparador(df_a_ref, df_ac_0, "Nivel_WIN", win_atual, 0.2, "WIN", nome_per, eh_m)
+            st.download_button(f"📥 Baixar WIN Fluxo {nome_per} (.txt)", ntsl_win_f, f"WIN_Fluxo_{sufixo_key}_Profit.txt", "text/plain", key=f"dl_flx_win_{sufixo_key}")
+            st.code(ntsl_win_f, language="text")
+        with c_f2:
+            ntsl_wdo_f = gerar_ntsl_fluxo_comparador(df_d_ref, df_dol_0, "Nivel_WDO", wdo_atual, 2.0, "WDO", nome_per, eh_m)
+            st.download_button(f"📥 Baixar WDO Fluxo {nome_per} (.txt)", ntsl_wdo_f, f"WDO_Fluxo_{sufixo_key}_Profit.txt", "text/plain", key=f"dl_flx_wdo_{sufixo_key}")
+            st.code(ntsl_wdo_f, language="text")
+
+    with aba_flx_d:
+        renderizar_aba_fluxo(arq_ontem, "DIARIO", False, "diario")
+    with aba_flx_s:
+        renderizar_aba_fluxo(arq_semanal, "SEMANAL", False, "semanal")
+    with aba_flx_m:
+        renderizar_aba_fluxo(arq_mensal, "MENSAL", True, "mensal")
 else:
     st.info("⬆️ Suba o arquivo de Hoje (D0) e pelo menos um período anterior (Ontem, Semanal ou Mensal) para visualizar a entrada e saída de volume.")
