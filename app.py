@@ -841,8 +841,6 @@ with aba_wdo:
     st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8_final")
     st.code(cod_wdo, language="text")
 
-### Parte 10 de 11 (`app.py` — `Cockpit-B3`):
-```python
 st.write("")
 st.markdown("### 🧪 GERADOR DE TESTE • STRIKES (±8%) + AGRESSÃO EDITÁVEL (1 MINUTO)")
 st.caption("Indicador separado para testes: Amarelo (20k–29.999) • Ciano (30k–39.999) • Fúcsia (40k+) com níveis de agressão editáveis nos parâmetros do Profit.")
