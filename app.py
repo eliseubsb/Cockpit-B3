@@ -574,11 +574,12 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         return go.Figure()
 
     y_labels = [fmt_y.format(nv).replace(",", ".") for nv in grp_s[col_nivel]]
-      spot_txt = f"SPOT: {fmt_y.format(spot_ref).replace(',', '.')}"
+    spot_idx = int(np.abs(grp_s[col_nivel] - spot_ref).argmin())
+    spot_txt = f"SPOT: {fmt_y.format(spot_ref).replace(',', '.')}"
+
     p92_d = float(np.percentile(grp_s["DEX"].abs(), 92))
     p92_g = float(np.percentile(grp_s["GEX"].abs(), 92))
     max_x = max(p92_d, p92_g, 0.5) * 2.45
-
 
     anotacoes = []
     for idx_y, (_, r) in enumerate(grp_s.iterrows()):
@@ -607,6 +608,7 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
         annotations=anotacoes, margin=dict(l=72, r=20, t=45, b=25)
     )
     return fig
+
 
 g_row1_c1, g_row1_c2 = st.columns(2)
 with g_row1_c1:
