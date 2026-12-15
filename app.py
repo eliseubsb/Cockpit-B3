@@ -158,27 +158,37 @@ def buscar_mercado_global():
         ifnc_p = round(16300.0 * (1.0 + var_pond / 100.0), 0)
 
     return spots, (ibov_p, ibov_v), (ifnc_p, ifnc_v), (round(usd_p * 1000.0, 1), usd_v), (ewz_p, ewz_v), usou_brapi
-def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
+def _ler_lista_arquivos_b3(lista_arqs, spots, wdo_pts, selic, filtro_modo):
     hoje = pd.Timestamp.today().normalize()
-    acoes_reg = list()
-    dolar_reg = list()
-    fonte_str = "Modelo Quantitativo + Live"
+    acoes_out = []
+    dolar_out = []
+    lidos = []
     mapa_pref = {k[:4]: k for k in ATIVOS_B3.keys()}
     mapa_pref["BOVB"] = "BOVA11"
     mapa_pref["BOV1"] = "BOVA11"
 
-    if arquivo_upload is not None:
-        nome_arq = arquivo_upload.name.upper()
-        arquivo_upload.seek(0)
+    def aceita_acao(ativo_nome):
+        if filtro_modo == "IFNC":
+            return ATIVOS_B3[ativo_nome]["grupo"] == "IFNC"
+        if filtro_modo == "IBOV":
+            return True
+        return False
+
+    for arq in (lista_arqs or []):
+        if arq is None:
+            continue
+        nome_arq = arq.name.upper()
+        arq.seek(0)
+        ativo_por_nome = next((k for k in ATIVOS_B3.keys() if k[:4] in nome_arq), None)
+        antes_a, antes_d = len(acoes_out), len(dolar_out)
 
         if nome_arq.endswith(".ZIP"):
-            with zipfile.ZipFile(io.BytesIO(arquivo_upload.read())) as z:
+            with zipfile.ZipFile(io.BytesIO(arq.read())) as z:
                 nome_txt = [f for f in z.namelist() if f.upper().endswith(".TXT")][0]
                 linhas = z.open(nome_txt).read().decode("latin1").splitlines()
 
             spots_fech = {}
             data_arq = "B3"
-
             for linha in linhas:
                 if linha.startswith("00"):
                     raw_dt = linha[23:31]
@@ -205,33 +215,37 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                     tipo = "Call" if tp_m == "070" else "Put"
                     sinal = 1 if tipo == "Call" else -1
                     qtd_efetiva = max(qtd_titulos, tot_neg * 100, 100)
-
                     pref = tk[:4]
-                    if pref in mapa_pref:
+
+                    if filtro_modo in ("IBOV", "IFNC") and pref in mapa_pref:
                         ativo = mapa_pref[pref]
-                        sa = spots.get(ativo, 0)
-                        sf = spots_fech.get(ativo, sa)
-                        if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
-                            _, delta, gamma = gregas_bs(max(premio, 0.01), sf, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
-                            acoes_reg.append({
-                                "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
-                                "Dist_%": ((strike / sa) - 1.0) * 100.0, "Tipo": tipo,
-                                "Contratos": qtd_efetiva,
-                                "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
-                                "DEX": qtd_efetiva * delta * sa / 1e6
-                            })
-                    elif (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                        if aceita_acao(ativo):
+                            sa = spots.get(ativo, 0)
+                            sf = spots_fech.get(ativo, sa)
+                            if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
+                                _, delta, gamma = gregas_bs(max(premio, 0.01), sf, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
+                                acoes_out.append({
+                                    "Ativo": ativo,
+                                    "Grupo": "IFNC" if filtro_modo == "IFNC" else ATIVOS_B3[ativo]["grupo"],
+                                    "Dist_%": ((strike / sa) - 1.0) * 100.0,
+                                    "Tipo": tipo,
+                                    "Contratos": qtd_efetiva,
+                                    "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
+                                    "DEX": qtd_efetiva * delta * sa / 1e6
+                                })
+                    elif filtro_modo == "WDO" and (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                         _, delta, gamma = gregas_bs(max(premio, 0.5), wdo_pts, strike, T, 0.075, tipo, 0.145)
-                        dolar_reg.append({
-                            "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
+                        dolar_out.append({
+                            "Nivel_WDO": int(round(strike / 10.0)) * 10,
+                            "Tipo": tipo,
                             "Contratos": qtd_efetiva,
                             "GEX": sinal * qtd_efetiva * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
                             "DEX": qtd_efetiva * delta * wdo_pts * 10.0 / 1e6
                         })
-            if acoes_reg or dolar_reg:
-                fonte_str = f"B3 Oficial ZIP ({data_arq})"
+            if len(acoes_out) > antes_a or len(dolar_out) > antes_d:
+                lidos.append(f"{filtro_modo}:ZIP({data_arq})")
         elif nome_arq.endswith(".CSV"):
-            raw_bytes = arquivo_upload.read()
+            raw_bytes = arq.read()
             texto_csv = raw_bytes.decode("latin1", errors="ignore")
             sep_csv = ";" if texto_csv.count(";") >= texto_csv.count(",") else ","
             linhas_csv = texto_csv.splitlines()
@@ -251,9 +265,9 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
             col_pr = next((c for c in df_csv.columns if any(k in c for k in ("FECHAMENTO", "ULTIMO", "PREMIO", "AJUSTE", "PRECO"))), None)
             col_vc = next((c for c in df_csv.columns if any(k in c for k in ("VENCIMENTO", "EXPIRACAO", "DATA_VENC"))), None)
 
-            if col_tk and col_st:
+            if col_st:
                 for _, row in df_csv.iterrows():
-                    tk = str(row[col_tk]).strip().upper()
+                    tk = str(row[col_tk]).strip().upper() if col_tk else ""
                     try:
                         strike = float(str(row[col_st]).replace(".", "").replace(",", ".")) if "," in str(row[col_st]) else float(row[col_st])
                     except Exception:
@@ -289,34 +303,37 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                     tipo = inferir_tipo_b3(tk, row[col_tp] if col_tp else "")
                     sinal = 1 if tipo == "Call" else -1
                     qtd_efetiva = max(vol, 1)
-
                     pref = tk[:4]
-                    if pref in mapa_pref:
-                        ativo = mapa_pref[pref]
+                    ativo = mapa_pref.get(pref, ativo_por_nome)
+
+                    if filtro_modo in ("IBOV", "IFNC") and ativo is not None and aceita_acao(ativo):
                         sa = spots.get(ativo, 0)
                         if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
                             _, delta, gamma = gregas_bs(premio, sa, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
-                            acoes_reg.append({
-                                "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
-                                "Dist_%": ((strike / sa) - 1.0) * 100.0, "Tipo": tipo,
+                            acoes_out.append({
+                                "Ativo": ativo,
+                                "Grupo": "IFNC" if filtro_modo == "IFNC" else ATIVOS_B3[ativo]["grupo"],
+                                "Dist_%": ((strike / sa) - 1.0) * 100.0,
+                                "Tipo": tipo,
                                 "Contratos": vol,
                                 "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
                                 "DEX": qtd_efetiva * delta * sa / 1e6
                             })
-                    elif (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                    elif filtro_modo == "WDO" and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                         _, delta, gamma = gregas_bs(max(premio, 0.5), wdo_pts, strike, T, 0.075, tipo, 0.145)
-                        dolar_reg.append({
-                            "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
+                        dolar_out.append({
+                            "Nivel_WDO": int(round(strike / 10.0)) * 10,
+                            "Tipo": tipo,
                             "Contratos": vol,
                             "GEX": sinal * qtd_efetiva * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
                             "DEX": qtd_efetiva * delta * wdo_pts * 10.0 / 1e6
                         })
-            if acoes_reg or dolar_reg:
-                fonte_str = f"B3 Oficial CSV ({hoje.strftime('%d/%m/%Y')})"
+            if len(acoes_out) > antes_a or len(dolar_out) > antes_d:
+                lidos.append(f"{filtro_modo}:{arq.name}")
         elif nome_arq.endswith(".PDF"):
-            reader = PdfReader(io.BytesIO(arquivo_upload.read()))
+            reader = PdfReader(io.BytesIO(arq.read()))
             texto_pdf = "\n".join(page.extract_text() or "" for page in reader.pages)
-            padrao_opt = re.compile(r"\b([A-Z]{4}[A-X]\d{1,3}|DOL[A-X]\d{1,4})\b[^\n]*?(\d{1,4}[.,]\d{2})[^\n]*?(\d[\d.]*)")
+            padrao_opt = re.compile(r"\b([A-Z]{4}[A-X]\d{1,3}|DOL[A-X]\d{1,4}|WDO[A-X]\d{1,4})\b[^\n]*?(\d{1,4}[.,]\d{2})[^\n]*?(\d[\d.]*)")
 
             for match in padrao_opt.finditer(texto_pdf.upper()):
                 tk = match.group(1)
@@ -332,30 +349,64 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                 tipo = inferir_tipo_b3(tk)
                 sinal = 1 if tipo == "Call" else -1
                 qtd_efetiva = max(vol, 1)
-
                 pref = tk[:4]
-                if pref in mapa_pref:
+
+                if filtro_modo in ("IBOV", "IFNC") and pref in mapa_pref:
                     ativo = mapa_pref[pref]
-                    sa = spots.get(ativo, 0)
-                    if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
-                        _, delta, gamma = gregas_bs(0.5, sa, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
-                        acoes_reg.append({
-                            "Ativo": ativo, "Grupo": ATIVOS_B3[ativo]["grupo"],
-                            "Dist_%": ((strike / sa) - 1.0) * 100.0, "Tipo": tipo,
-                            "Contratos": vol,
-                            "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
-                            "DEX": qtd_efetiva * delta * sa / 1e6
-                        })
-                elif (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
+                    if aceita_acao(ativo):
+                        sa = spots.get(ativo, 0)
+                        if sa > 0 and abs((strike / sa) - 1.0) <= 0.085:
+                            _, delta, gamma = gregas_bs(0.5, sa, strike, T, selic, tipo, ATIVOS_B3[ativo]["iv"])
+                            acoes_out.append({
+                                "Ativo": ativo,
+                                "Grupo": "IFNC" if filtro_modo == "IFNC" else ATIVOS_B3[ativo]["grupo"],
+                                "Dist_%": ((strike / sa) - 1.0) * 100.0,
+                                "Tipo": tipo,
+                                "Contratos": vol,
+                                "GEX": sinal * qtd_efetiva * gamma * (sa ** 2) * 0.01 / 1e6,
+                                "DEX": qtd_efetiva * delta * sa / 1e6
+                            })
+                elif filtro_modo == "WDO" and (tk.startswith("DOL") or tk.startswith("WDO")) and strike > 3000 and abs((strike / wdo_pts) - 1.0) <= 0.085:
                     _, delta, gamma = gregas_bs(1.0, wdo_pts, strike, T, 0.075, tipo, 0.145)
-                    dolar_reg.append({
-                        "Nivel_WDO": int(round(strike / 10.0)) * 10, "Tipo": tipo,
+                    dolar_out.append({
+                        "Nivel_WDO": int(round(strike / 10.0)) * 10,
+                        "Tipo": tipo,
                         "Contratos": vol,
                         "GEX": sinal * qtd_efetiva * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
                         "DEX": qtd_efetiva * delta * wdo_pts * 10.0 / 1e6
                     })
-            if acoes_reg or dolar_reg:
-                fonte_str = f"B3 Boletim PDF ({hoje.strftime('%d/%m/%Y')})"
+            if len(acoes_out) > antes_a or len(dolar_out) > antes_d:
+                lidos.append(f"{filtro_modo}:{arq.name}")
+
+    return acoes_out, dolar_out, lidos
+
+def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
+    if isinstance(arquivo_upload, dict):
+        arqs_ibov = arquivo_upload.get("IBOV") or []
+        arqs_ifnc = arquivo_upload.get("IFNC") or []
+        arqs_wdo = arquivo_upload.get("WDO") or []
+    elif arquivo_upload is None:
+        arqs_ibov, arqs_ifnc, arqs_wdo = [], [], []
+    elif isinstance(arquivo_upload, (list, tuple)):
+        arqs_ibov = [a for a in arquivo_upload if a is not None]
+        arqs_ifnc = []
+        arqs_wdo = [a for a in arquivo_upload if a is not None]
+    else:
+        arqs_ibov = [arquivo_upload]
+        arqs_ifnc = []
+        arqs_wdo = [arquivo_upload]
+
+    acoes_ibov, _, l_ibov = _ler_lista_arquivos_b3(arqs_ibov, spots, wdo_pts, selic, "IBOV")
+    acoes_ifnc, _, l_ifnc = _ler_lista_arquivos_b3(arqs_ifnc, spots, wdo_pts, selic, "IFNC")
+    _, dolar_reg, l_wdo = _ler_lista_arquivos_b3(arqs_wdo, spots, wdo_pts, selic, "WDO")
+
+    if acoes_ifnc:
+        acoes_reg = [r for r in acoes_ibov if r["Grupo"] != "IFNC"] + acoes_ifnc
+    else:
+        acoes_reg = acoes_ibov
+
+    fontes_lidas = l_ibov + l_ifnc + l_wdo
+    fonte_str = "B3 Compilado: " + " | ".join(fontes_lidas[:4]) if fontes_lidas else "Modelo Quantitativo + Live"
 
     if not acoes_reg:
         np.random.seed(42)
@@ -371,8 +422,10 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                         _, delta, gamma = gregas_bs(1.0, sa, sa * (1 + m), T, selic, tipo, iv)
                         sinal = 1 if tipo == "Call" else -1
                         acoes_reg.append({
-                            "Ativo": ativo, "Grupo": cfg["grupo"],
-                            "Dist_%": m * 100.0, "Tipo": tipo,
+                            "Ativo": ativo,
+                            "Grupo": cfg["grupo"],
+                            "Dist_%": m * 100.0,
+                            "Tipo": tipo,
                             "Contratos": oi,
                             "GEX": sinal * oi * gamma * (sa ** 2) * 0.01 / 1e6,
                             "DEX": oi * delta * sa / 1e6
@@ -392,20 +445,31 @@ def consolidar_dados_cockpit(spots, wdo_pts, selic, arquivo_upload=None):
                     _, delta, gamma = gregas_bs(1.0, wdo_pts, wdo_pts + diff, T, 0.075, tipo, iv)
                     sinal = 1 if tipo == "Call" else -1
                     dolar_reg.append({
-                        "Nivel_WDO": int(round((wdo_pts + diff) / 10.0)) * 10, "Tipo": tipo,
+                        "Nivel_WDO": int(round((wdo_pts + diff) / 10.0)) * 10,
+                        "Tipo": tipo,
                         "Contratos": oi,
                         "GEX": sinal * oi * gamma * (wdo_pts ** 2) * 0.01 * 10.0 / 1e6,
                         "DEX": oi * delta * wdo_pts * 10.0 / 1e6
                     })
 
     return pd.DataFrame(acoes_reg), pd.DataFrame(dolar_reg), fonte_str
-col_b1, col_b2 = st.columns([1.2, 2.8])
-with col_b1:
-    if st.button("🔄 Atualizar Preços Agora (Brapi)"):
-        st.cache_data.clear()
-with col_b2:
-    with st.expander("📂 Subir Arquivo Oficial da B3 (.ZIP COTAHIST, .CSV ou .PDF Boletim)", expanded=False):
-        arq_zip = st.file_uploader("Selecione o .ZIP (COTAHIST), .CSV ou .PDF (Boletim B3):", type=["zip", "csv", "pdf"], key="up_cockpit")
+if st.button("🔄 Atualizar Preços Agora (Brapi)"):
+    st.cache_data.clear()
+
+with st.expander("📂 Subir e Compilar Arquivos da B3 por Grupo (IBOV→WIN • IFNC • Dólar WDO)", expanded=True):
+    up_c1, up_c2, up_c3 = st.columns(3)
+    with up_c1:
+        arqs_ibov = st.file_uploader("1️⃣ Arquivo(s) IBOV (já converte p/ WIN):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_grupo_ibov")
+    with up_c2:
+        arqs_ifnc = st.file_uploader("2️⃣ Arquivo(s) IFNC (Bancos):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_grupo_ifnc")
+    with up_c3:
+        arqs_wdo = st.file_uploader("3️⃣ Arquivo(s) Dólar (DOL / WDO):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_grupo_wdo")
+    compilar_btn = st.button("⚙️ Ler e Compilar Arquivos Enviados")
+
+pacote_arqs = {"IBOV": arqs_ibov, "IFNC": arqs_ifnc, "WDO": arqs_wdo}
+if compilar_btn:
+    st.session_state["pacote_compilado"] = pacote_arqs
+pacote_ativo = st.session_state.get("pacote_compilado", pacote_arqs)
 
 spots, (ibov_auto, ibov_var), (ifnc_auto, ifnc_var), (wdo_auto, wdo_var), (ewz_auto, ewz_var), usou_brapi = buscar_mercado_global()
 tag_api = "Brapi.dev Conectada ✅" if usou_brapi else "Yahoo Finance (Configure BRAPI_TOKEN nos Secrets)"
@@ -420,7 +484,7 @@ with c_top3:
 with c_top4:
     wdo_atual = st.number_input("WDO Dólar (Pts)", value=float(wdo_auto), step=2.5)
 
-df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_zip)
+df_acoes, df_dolar, fonte_dados = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, pacote_ativo)
 
 df_acoes["Nivel_WIN"] = ((win_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
 df_acoes["Nivel_IBOV"] = ((ibov_atual * (1 + df_acoes["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
@@ -775,7 +839,11 @@ with aba_ifnc:
 with aba_wdo:
     cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", simplificado=True)
     st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8_final")
-    st.code(cod_wdo, language="text")
+    st.code(cod
+_wdo, language="text")
+
+### Parte 10 de 11 (`app.py` — `Cockpit-B3`):
+```python
 st.write("")
 st.markdown("### 🧪 GERADOR DE TESTE • STRIKES (±8%) + AGRESSÃO EDITÁVEL (1 MINUTO)")
 st.caption("Indicador separado para testes: Amarelo (20k–29.999) • Ciano (30k–39.999) • Fúcsia (40k+) com níveis de agressão editáveis nos parâmetros do Profit.")
@@ -835,18 +903,15 @@ with t_ibov:
     ct_ibov = construir_indicador_teste_agressao(cod_ibov, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste IBOV + Agressão (.txt)", ct_ibov, "Teste_IBOV_Agressao_Profit.txt", "text/plain", key="btn_teste_ibov_f")
     st.code(ct_ibov, language="text")
-
 with t_ifnc:
     ct_ifnc = construir_indicador_teste_agressao(cod_ifnc, 20000, 30000, 40000)
     st.download_button("📥 Baixar Teste IFNC + Agressão (.txt)", ct_ifnc, "Teste_IFNC_Agressao_Profit.txt", "text/plain", key="btn_teste_ifnc_f")
     st.code(ct_ifnc, language="text")
-
 with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
     st.code(ct_wdo, language="text")
-
-st.write("")
+    st.write("")
 st.markdown("### 📊 HISTÓRICO DE FLUXO: ENTRADA VS. SAÍDA DE VOLUME (DIÁRIO • SEMANAL • MENSAL)")
 st.caption("Suba o arquivo de Hoje (D0) e compare contra Ontem (D-1), Semanal (D-5) ou Mensal (D-21) para ver onde entrou e saiu dinheiro.")
 
