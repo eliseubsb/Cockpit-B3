@@ -576,7 +576,9 @@ def plotar_grafico_strikes_8pct(df_base, col_nivel, spot_ref, titulo_graf, fmt_y
     y_labels = [fmt_y.format(nv).replace(",", ".") for nv in grp_s[col_nivel]]
     spot_idx = int(np.abs(grp_s[col_nivel] - spot_ref).argmin())
     spot_txt = f"SPOT: {fmt_y.format(spot_ref).replace(',', '.')}"
-    max_x = max(grp_s["DEX"].abs().max(), grp_s["GEX"].abs().max(), 0.2) * 2.35
+       p92_d = float(np.percentile(grp_s["DEX"].abs(), 92))
+    p92_g = float(np.percentile(grp_s["GEX"].abs(), 92))
+    max_x = max(p92_d, p92_g, 0.5) * 2.45
 
     anotacoes = []
     for idx_y, (_, r) in enumerate(grp_s.iterrows()):
