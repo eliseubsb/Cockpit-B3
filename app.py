@@ -847,18 +847,38 @@ with t_wdo:
 
 
 st.write("")
-st.markdown("### 📊 HISTÓRICO DE FLUXO: ENTRADA VS. SAÍDA DE VOLUME (COMPARADOR D-1 × D0)")
-st.caption("Compare o arquivo de Ontem (D-1) com o de Hoje (D0) para descobrir onde entrou defesa nova (Verde) e onde desmontaram posicao (Vermelho).")
+st.markdown("### 📊 HISTÓRICO DE FLUXO: ENTRADA VS. SAÍDA DE VOLUME (DIÁRIO • SEMANAL • MENSAL)")
+st.caption("Suba o arquivo de Hoje (D0) e compare contra Ontem (D-1), Semanal (D-5) ou Mensal (D-21) para ver onde entrou e saiu dinheiro.")
 
-col_hist1, col_hist2 = st.columns(2)
-with col_hist1:
-    arq_d1 = st.file_uploader("1️⃣ Arquivo Anterior (Ontem / D-1):", type=["zip", "csv"], key="up_hist_d1")
-with col_hist2:
-    arq_d0 = st.file_uploader("2️⃣ Arquivo Atual (Hoje / D0):", type=["zip", "csv"], key="up_hist_d0")
+c_h1, c_h2, c_h3, c_h4 = st.columns(4)
+with c_h1:
+    arq_hoje = st.file_uploader("1️⃣ Hoje (D0 - Atual):", type=["zip", "csv"], key="up_hist_d0")
+with c_h2:
+    arq_ontem = st.file_uploader("2️⃣ Ontem (D-1):", type=["zip", "csv"], key="up_hist_d1")
+with c_h3:
+    arq_semanal = st.file_uploader("3️⃣ Semanal (D-5):", type=["zip", "csv"], key="up_hist_w1")
+with c_h4:
+    arq_mensal = st.file_uploader("4️⃣ Mensal (D-21):", type=["zip", "csv"], key="up_hist_m1")
 
-if arq_d1 is not None and arq_d0 is not None:
-    df_ac_1, df_dol_1, f_d1 = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_d1)
-    df_ac_0, df_dol_0, f_d0 = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_d0)
+opcoes_comp = []
+if arq_ontem is not None:
+    opcoes_comp.append("Diário (Hoje × Ontem D-1)")
+if arq_semanal is not None:
+    opcoes_comp.append("Semanal (Hoje × Semana D-5)")
+if arq_mensal is not None:
+    opcoes_comp.append("Mensal (Hoje × Mês D-21)")
+
+if arq_hoje is not None and opcoes_comp:
+    modo_comp = st.radio("Selecione a base de comparação contra Hoje (D0):", opcoes_comp, horizontal=True)
+    if "Diário" in modo_comp:
+        arq_base_sel, tag_base = arq_ontem, "Ontem (D-1)"
+    elif "Semanal" in modo_comp:
+        arq_base_sel, tag_base = arq_semanal, "Semanal (D-5)"
+    else:
+        arq_base_sel, tag_base = arq_mensal, "Mensal (D-21)"
+
+    df_ac_1, df_dol_1, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_base_sel)
+    df_ac_0, df_dol_0, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_hoje)
 
     df_ac_1["Nivel_WIN"] = ((win_atual * (1 + df_ac_1["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
     df_ac_0["Nivel_WIN"] = ((win_atual * (1 + df_ac_0["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
@@ -915,15 +935,15 @@ if arq_d1 is not None and arq_d0 is not None:
 
     hd1, hd2 = st.columns(2)
     with hd1:
-        fg_win_d, tb_win_d = plotar_delta_volume(df_ac_1, df_ac_0, "Nivel_WIN", win_atual, "WIN: Entrada (+) vs Saída (-) de Volume", "{:,.0f}")
+        fg_win_d, tb_win_d = plotar_delta_volume(df_ac_1, df_ac_0, "Nivel_WIN", win_atual, f"WIN: Hoje × {tag_base}", "{:,.0f}")
         st.plotly_chart(fg_win_d, use_container_width=True, key="graf_delta_win")
         if not tb_win_d.empty:
             st.dataframe(tb_win_d, use_container_width=True, hide_index=True)
 
     with hd2:
-        fg_wdo_d, tb_wdo_d = plotar_delta_volume(df_dol_1, df_dol_0, "Nivel_WDO", wdo_atual, "WDO: Entrada (+) vs Saída (-) de Volume", "{:.0f}")
+        fg_wdo_d, tb_wdo_d = plotar_delta_volume(df_dol_1, df_dol_0, "Nivel_WDO", wdo_atual, f"WDO: Hoje × {tag_base}", "{:.0f}")
         st.plotly_chart(fg_wdo_d, use_container_width=True, key="graf_delta_wdo")
         if not tb_wdo_d.empty:
             st.dataframe(tb_wdo_d, use_container_width=True, hide_index=True)
 else:
-    st.info("⬆️ Suba os dois arquivos da B3 acima (Ontem e Hoje) para visualizar onde entrou e onde saiu dinheiro por faixa de preço.")
+    st.info("⬆️ Suba o arquivo de Hoje (D0) e pelo menos um período anterior (Ontem, Semanal ou Mensal) para visualizar a entrada e saída de volume.")
