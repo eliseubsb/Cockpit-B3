@@ -839,8 +839,7 @@ with aba_ifnc:
 with aba_wdo:
     cod_wdo = construir_codigo_profit_cockpit(df_dolar, "Nivel_WDO", wdo_atual, cw_wdo, pw_wdo, gf_wdo, 15, 2.0, "WDO", simplificado=True)
     st.download_button("📥 Baixar Indicador WDO ±8% (.txt)", cod_wdo, "Cockpit_WDO_8pct_Profit.txt", "text/plain", key="btn_dl_wdo8_final")
-    st.code(cod
-_wdo, language="text")
+    st.code(cod_wdo, language="text")
 
 ### Parte 10 de 11 (`app.py` — `Cockpit-B3`):
 ```python
