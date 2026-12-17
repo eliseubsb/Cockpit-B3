@@ -908,8 +908,10 @@ with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
     st.code(ct_wdo, language="text")
- st.write("")
+
+st.write("")
 st.markdown("### 📊 HISTÓRICO DE FLUXO ACUMULADO: D-1 ATÉ D-5 (5 GRÁFICOS PROGRESSIVOS)")
+
 st.caption("Suba qualquer arquivo (.ZIP, .CSV ou .PDF) em cada aba independente da data. Os 5 gráficos acumulam D-1, D-1+D-2, D-1+D-2+D-3, D-1+D-2+D-3+D-4 e D-1+D-2+D-3+D-4+D-5.")
 
 def _ler_slot_fluxo(arqs_slot, spots_ref, wdo_ref, selic_ref):
