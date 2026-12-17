@@ -908,7 +908,7 @@ with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
     st.code(ct_wdo, language="text")
-  st.write("")
+ st.write("")
 st.markdown("### 📊 HISTÓRICO DE FLUXO ACUMULADO: D-1 ATÉ D-5 (5 GRÁFICOS PROGRESSIVOS)")
 st.caption("Suba qualquer arquivo (.ZIP, .CSV ou .PDF) em cada aba independente da data. Os 5 gráficos acumulam D-1, D-1+D-2, D-1+D-2+D-3, D-1+D-2+D-3+D-4 e D-1+D-2+D-3+D-4+D-5.")
 
@@ -944,7 +944,6 @@ with aba_d4:
     slots_arqs["D-4"] = st.file_uploader("Arquivo(s) para D-4 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d4")
 with aba_d5:
     slots_arqs["D-5"] = st.file_uploader("Arquivo(s) para D-5 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d5")
-
 def _somar_por_nivel(lista_dfs, col_niv, spot_ref):
     validos = [d for d in lista_dfs if d is not None and not d.empty]
     if not validos:
@@ -1023,7 +1022,6 @@ def _plotar_fluxo_acum(serie_d0, lista_dfs_ant, col_niv, spot_ref, titulo_g, fmt
         if v < 0:
             res_rows.append({"Nível": fmt_n.format(k).replace(",", "."), "Saldo": f"{v:,.0f} cts".replace(",", "."), "Soma Acum.": f"{serie_soma.get(k, 0):,.0f} cts".replace(",", "."), "Leitura": "🔴 Saída"})
     return fig_g, pd.DataFrame(res_rows)
-
 nomes_slots = ["D-1", "D-2", "D-3", "D-4", "D-5"]
 lidos_win = {}
 lidos_wdo = {}
@@ -1095,32 +1093,31 @@ if lidos_win or lidos_wdo:
             linhas_flx += f'    HorizontalLineCustom({expr_p}, {cor_f}, {esp}, {est}, "{rot_f}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
 
         spot_e = f"Round(({float(spot_ref):.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} + DeltaPts) / 5) * 5"
-        return f"""// =========================================================================
-// COCKPIT B3 • FLUXO ACUMULADO {tag_ativo} - {tag_per} (PROFIT PRO)
-// =========================================================================
-input
-  Abertura_Pregao(0); // Digite a abertura exata ou deixe 0 para manter base
-
-var
-  linesDrawn : boolean;
-  DeltaPts, SpotPlot : float;
-
-begin
-  if (Abertura_Pregao > 0) then
-    DeltaPts := Abertura_Pregao - {float(spot_ref):.1f}
-  else
-    DeltaPts := 0.0;
-
-  SpotPlot := {spot_e};
-  Plot(SpotPlot);
-  SetPlotColor(1, clAqua);
-  SetPlotWidth(1, 2);
-
-  if (not linesDrawn) then
-  begin
-{linhas_flx}    linesDrawn := true;
-  end;
-end;"""
+        return (
+            "// =========================================================================\n"
+            f"// COCKPIT B3 • FLUXO ACUMULADO {tag_ativo} - {tag_per} (PROFIT PRO)\n"
+            "// =========================================================================\n"
+            "input\n"
+            "  Abertura_Pregao(0); // Digite a abertura exata ou deixe 0 para manter base\n\n"
+            "var\n"
+            "  linesDrawn : boolean;\n"
+            "  DeltaPts, SpotPlot : float;\n\n"
+            "begin\n"
+            "  if (Abertura_Pregao > 0) then\n"
+            f"    DeltaPts := Abertura_Pregao - {float(spot_ref):.1f}\n"
+            "  else\n"
+            "    DeltaPts := 0.0;\n\n"
+            f"  SpotPlot := {spot_e};\n"
+            "  Plot(SpotPlot);\n"
+            "  SetPlotColor(1, clAqua);\n"
+            "  SetPlotWidth(1, 2);\n\n"
+            "  if (not linesDrawn) then\n"
+            "  begin\n"
+            f"{linhas_flx}"
+            "    linesDrawn := true;\n"
+            "  end;\n"
+            "end;"
+        )
 
     abas_ntsl = st.tabs(["D-1", "D-1 a D-2", "D-1 a D-3", "D-1 a D-4", "D-1 a D-5"])
     for aba_obj, (tit_g, ch_g, uid_g) in zip(abas_ntsl, grupos_progressivos):
