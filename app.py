@@ -908,152 +908,195 @@ with t_wdo:
     ct_wdo = construir_indicador_teste_agressao(cod_wdo, 5000, 10000, 15000)
     st.download_button("📥 Baixar Teste WDO + Agressão (.txt)", ct_wdo, "Teste_WDO_Agressao_Profit.txt", "text/plain", key="btn_teste_wdo_f")
     st.code(ct_wdo, language="text")
-    st.write("")
-st.markdown("### 📊 HISTÓRICO DE FLUXO: ENTRADA VS. SAÍDA DE VOLUME (DIÁRIO • SEMANAL • MENSAL)")
-st.caption("Suba o arquivo de Hoje (D0) e compare contra Ontem (D-1), Semanal (D-5) ou Mensal (D-21) para ver onde entrou e saiu dinheiro.")
+  st.write("")
+st.markdown("### 📊 HISTÓRICO DE FLUXO ACUMULADO: D-1 ATÉ D-5 (5 GRÁFICOS PROGRESSIVOS)")
+st.caption("Suba qualquer arquivo (.ZIP, .CSV ou .PDF) em cada aba independente da data. Os 5 gráficos acumulam D-1, D-1+D-2, D-1+D-2+D-3, D-1+D-2+D-3+D-4 e D-1+D-2+D-3+D-4+D-5.")
 
-c_h1, c_h2, c_h3, c_h4 = st.columns(4)
-with c_h1:
-    arq_hoje = st.file_uploader("1️⃣ Hoje (D0 - Atual):", type=["zip", "csv"], key="up_hist_d0")
-with c_h2:
-    arq_ontem = st.file_uploader("2️⃣ Ontem (D-1):", type=["zip", "csv"], key="up_hist_d1")
-with c_h3:
-    arq_semanal = st.file_uploader("3️⃣ Semanal (D-5):", type=["zip", "csv"], key="up_hist_w1")
-with c_h4:
-    arq_mensal = st.file_uploader("4️⃣ Mensal (D-21):", type=["zip", "csv"], key="up_hist_m1")
+def _ler_slot_fluxo(arqs_slot, spots_ref, wdo_ref, selic_ref):
+    lista = [a for a in (arqs_slot or []) if a is not None]
+    if not lista:
+        return pd.DataFrame(columns=["Nivel_WIN", "Contratos"]), pd.DataFrame(columns=["Nivel_WDO", "Contratos"]), False
+    pacote = {"IBOV": lista, "IFNC": [], "WDO": lista}
+    df_a, df_d, fonte_s = consolidar_dados_cockpit(spots_ref, wdo_ref, selic_ref, pacote)
+    tem_real = not fonte_s.startswith("Modelo Quantitativo")
+    if not tem_real:
+        return pd.DataFrame(columns=["Nivel_WIN", "Contratos"]), pd.DataFrame(columns=["Nivel_WDO", "Contratos"]), False
+    df_a = df_a.copy()
+    df_a["Nivel_WIN"] = ((win_atual * (1 + df_a["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
+    return df_a[["Nivel_WIN", "Contratos"]], df_d[["Nivel_WDO", "Contratos"]].copy(), True
 
-opcoes_comp = []
-if arq_ontem is not None:
-    opcoes_comp.append("Diário (Hoje × Ontem D-1)")
-if arq_semanal is not None:
-    opcoes_comp.append("Semanal (Hoje × Semana D-5)")
-if arq_mensal is not None:
-    opcoes_comp.append("Mensal (Hoje × Mês D-21)")
+arq_d0_slots = st.file_uploader(
+    "0️⃣ Base Atual — Hoje (D0) (aceita 1 ou mais arquivos: ações + dólar):",
+    type=["zip", "csv", "pdf"],
+    accept_multiple_files=True,
+    key="up_fluxo_d0_multi"
+)
 
-if arq_hoje is not None and opcoes_comp:
-    modo_comp = st.radio("Selecione a base de comparação contra Hoje (D0):", opcoes_comp, horizontal=True)
-    eh_mensal_fechado = False
-    if "Diário" in modo_comp:
-        arq_base_sel, tag_base = arq_ontem, "Ontem (D-1)"
-    elif "Semanal" in modo_comp:
-        arq_base_sel, tag_base = arq_semanal, "Semanal (D-5)"
+aba_d1, aba_d2, aba_d3, aba_d4, aba_d5 = st.tabs(["D-1", "D-2", "D-3", "D-4", "D-5"])
+slots_arqs = {}
+with aba_d1:
+    slots_arqs["D-1"] = st.file_uploader("Arquivo(s) para D-1 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d1")
+with aba_d2:
+    slots_arqs["D-2"] = st.file_uploader("Arquivo(s) para D-2 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d2")
+with aba_d3:
+    slots_arqs["D-3"] = st.file_uploader("Arquivo(s) para D-3 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d3")
+with aba_d4:
+    slots_arqs["D-4"] = st.file_uploader("Arquivo(s) para D-4 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d4")
+with aba_d5:
+    slots_arqs["D-5"] = st.file_uploader("Arquivo(s) para D-5 (qualquer data):", type=["zip", "csv", "pdf"], accept_multiple_files=True, key="up_slot_d5")
+
+def _somar_por_nivel(lista_dfs, col_niv, spot_ref):
+    validos = [d for d in lista_dfs if d is not None and not d.empty]
+    if not validos:
+        return pd.Series(dtype=float), 0
+    combinado = pd.concat(validos, ignore_index=True)
+    filtrado = combinado[combinado[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)]
+    return filtrado.groupby(col_niv)["Contratos"].sum(), len(validos)
+
+def _plotar_fluxo_acum(serie_d0, lista_dfs_ant, col_niv, spot_ref, titulo_g, fmt_n="{:,.0f}"):
+    serie_soma, qtd_dias = _somar_por_nivel(lista_dfs_ant, col_niv, spot_ref)
+    if qtd_dias == 0 and serie_d0.empty:
+        return go.Figure(), pd.DataFrame()
+    idx_comum = sorted(list(set(serie_d0.index).union(set(serie_soma.index))))
+    if not idx_comum:
+        return go.Figure(), pd.DataFrame()
+
+    if not serie_d0.empty and qtd_dias > 0:
+        media_ant = serie_soma / float(qtd_dias)
+        valores = pd.Series([serie_d0.get(k, 0.0) - media_ant.get(k, 0.0) for k in idx_comum], index=idx_comum)
     else:
-        arq_base_sel, tag_base = arq_mensal, "Média Diária Mensal (M-1)"
-        eh_mensal_fechado = arq_mensal.name.upper().startswith("COTAHIST_M")
+        valores = pd.Series([serie_soma.get(k, 0.0) for k in idx_comum], index=idx_comum)
 
-    df_ac_1, df_dol_1, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_base_sel)
-    df_ac_0, df_dol_0, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_hoje)
+    y_lbl = [fmt_n.format(k).replace(",", ".") for k in valores.index]
+    spot_i = int(np.abs(np.array(valores.index) - spot_ref).argmin())
+    max_v = max(float(np.percentile(valores.abs(), 92)), 100.0) * 2.2
 
-    if eh_mensal_fechado:
-        df_ac_1["Contratos"] = df_ac_1["Contratos"] / 20.0
-        df_dol_1["Contratos"] = df_dol_1["Contratos"] / 20.0
-
-    df_ac_1["Nivel_WIN"] = ((win_atual * (1 + df_ac_1["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
-    df_ac_0["Nivel_WIN"] = ((win_atual * (1 + df_ac_0["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
-
-    def plotar_delta_volume(df_ant, df_atu, col_niv, spot_ref, titulo_d, fmt_n="{:,.0f}"):
-        s1 = df_ant[df_ant[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
-        s0 = df_atu[df_atu[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
-        idx_comum = sorted(list(set(s1.index).union(set(s0.index))))
-        diff_vol = pd.Series([s0.get(k, 0) - s1.get(k, 0) for k in idx_comum], index=idx_comum)
-
-        if diff_vol.empty:
-            return go.Figure(), pd.DataFrame()
-
-        y_lbl = [fmt_n.format(k).replace(",", ".") for k in diff_vol.index]
-        spot_i = int(np.abs(np.array(diff_vol.index) - spot_ref).argmin())
-        max_v = max(float(np.percentile(diff_vol.abs(), 92)), 100.0) * 2.2
-
-        anot = []
-        for i, val in enumerate(diff_vol.values):
-            if val == 0:
-                continue
-            pos = val > 0
-            txt_v = f"<b>{val/1000:+.1f}k</b>" if abs(val) >= 1000 else f"<b>{val:+.0f}</b>"
-            anot.append(dict(
-                x=val + (max_v * 0.03 if pos else -max_v * 0.03), y=i, text=txt_v,
-                xanchor="left" if pos else "right", yanchor="middle", showarrow=False,
-                font=dict(size=10, color="#00E676" if pos else "#FF5252")
-            ))
-
-        fig_dv = go.Figure(go.Bar(
-            y=y_lbl, x=diff_vol.values, orientation="h",
-            marker_color=["#00E676" if v >= 0 else "#FF1744" for v in diff_vol.values]
+    anot = []
+    for i, val in enumerate(valores.values):
+        if val == 0:
+            continue
+        pos = val > 0
+        txt_v = f"<b>{val/1000:+.1f}k</b>" if abs(val) >= 1000 else f"<b>{val:+.0f}</b>"
+        anot.append(dict(
+            x=val + (max_v * 0.03 if pos else -max_v * 0.03),
+            y=i,
+            text=txt_v,
+            xanchor="left" if pos else "right",
+            yanchor="middle",
+            showarrow=False,
+            font=dict(size=10, color="#00E676" if pos else "#FF5252")
         ))
-        fig_dv.add_hline(y=spot_i, line_dash="dash", line_color="#00E5FF", line_width=2, annotation_text=f"ATUAL: {fmt_n.format(spot_ref).replace(',', '.')}", annotation_position="top left", annotation_font=dict(color="#00E5FF", size=11))
-        fig_dv.update_layout(
-            title=dict(text=titulo_d, font=dict(size=14, color="#FFFFFF")),
-            paper_bgcolor="#090C10", plot_bgcolor="#0D1117", font=dict(color="#F8FAFC", size=12),
-            height=720, showlegend=False,
-            xaxis=dict(range=[-max_v, max_v], gridcolor="#1C2128", zerolinecolor="#475569"),
-            yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=10, color="#FFFFFF")),
-            annotations=anot, margin=dict(l=70, r=20, t=45, b=25)
-        )
 
-        top_in = diff_vol.nlargest(4)
-        top_out = diff_vol.nsmallest(4)
-        res_list = []
-        for k, v in top_in.items():
-            if v > 0:
-                res_list.append({"Nível": fmt_n.format(k).replace(",", "."), "Variação": f"+{v:,.0f} cts".replace(",", "."), "Leitura": "🟢 Entrada Forte (Nova Defesa / Ímã)"})
-        for k, v in top_out.items():
-            if v < 0:
-                res_list.append({"Nível": fmt_n.format(k).replace(",", "."), "Variação": f"{v:,.0f} cts".replace(",", "."), "Leitura": "🔴 Saída Forte (Desmontagem / Alvo Batido)"})
-        return fig_dv, pd.DataFrame(res_list)
+    fig_g = go.Figure(go.Bar(
+        y=y_lbl,
+        x=valores.values,
+        orientation="h",
+        marker_color=["#00E676" if v >= 0 else "#FF1744" for v in valores.values]
+    ))
+    fig_g.add_hline(
+        y=spot_i,
+        line_dash="dash",
+        line_color="#00E5FF",
+        line_width=2,
+        annotation_text=f"ATUAL: {fmt_n.format(spot_ref).replace(',', '.')}",
+        annotation_position="top left",
+        annotation_font=dict(color="#00E5FF", size=11)
+    )
+    fig_g.update_layout(
+        title=dict(text=titulo_g, font=dict(size=13, color="#FFFFFF")),
+        paper_bgcolor="#090C10",
+        plot_bgcolor="#0D1117",
+        font=dict(color="#F8FAFC", size=11),
+        height=640,
+        showlegend=False,
+        xaxis=dict(range=[-max_v, max_v], gridcolor="#1C2128", zerolinecolor="#475569"),
+        yaxis=dict(gridcolor="#1C2128", type="category", tickfont=dict(size=10, color="#FFFFFF")),
+        annotations=anot,
+        margin=dict(l=70, r=20, t=42, b=22)
+    )
 
-    hd1, hd2 = st.columns(2)
-    with hd1:
-        fg_win_d, tb_win_d = plotar_delta_volume(df_ac_1, df_ac_0, "Nivel_WIN", win_atual, f"WIN: Hoje × {tag_base}", "{:,.0f}")
-        st.plotly_chart(fg_win_d, use_container_width=True, key="graf_delta_win")
-        if not tb_win_d.empty:
-            st.dataframe(tb_win_d, use_container_width=True, hide_index=True)
+    res_rows = []
+    for k, v in valores.nlargest(3).items():
+        if v > 0:
+            res_rows.append({"Nível": fmt_n.format(k).replace(",", "."), "Saldo": f"+{v:,.0f} cts".replace(",", "."), "Soma Acum.": f"{serie_soma.get(k, 0):,.0f} cts".replace(",", "."), "Leitura": "🟢 Entrada"})
+    for k, v in valores.nsmallest(3).items():
+        if v < 0:
+            res_rows.append({"Nível": fmt_n.format(k).replace(",", "."), "Saldo": f"{v:,.0f} cts".replace(",", "."), "Soma Acum.": f"{serie_soma.get(k, 0):,.0f} cts".replace(",", "."), "Leitura": "🔴 Saída"})
+    return fig_g, pd.DataFrame(res_rows)
 
-    with hd2:
-        fg_wdo_d, tb_wdo_d = plotar_delta_volume(df_dol_1, df_dol_0, "Nivel_WDO", wdo_atual, f"WDO: Hoje × {tag_base}", "{:.0f}")
-        st.plotly_chart(fg_wdo_d, use_container_width=True, key="graf_delta_wdo")
-        if not tb_wdo_d.empty:
-            st.dataframe(tb_wdo_d, use_container_width=True, hide_index=True)
+nomes_slots = ["D-1", "D-2", "D-3", "D-4", "D-5"]
+lidos_win = {}
+lidos_wdo = {}
+for nm in nomes_slots:
+    dw_i, dd_i, ok_i = _ler_slot_fluxo(slots_arqs[nm], spots, wdo_atual, 0.1225)
+    if ok_i:
+        lidos_win[nm] = dw_i
+        lidos_wdo[nm] = dd_i
+
+dw_0, dd_0, ok_0 = _ler_slot_fluxo(arq_d0_slots, spots, wdo_atual, 0.1225)
+s_d0_win, _ = _somar_por_nivel([dw_0] if ok_0 else [], "Nivel_WIN", win_atual)
+s_d0_wdo, _ = _somar_por_nivel([dd_0] if ok_0 else [], "Nivel_WDO", wdo_atual)
+
+if lidos_win or lidos_wdo:
+    grupos_progressivos = [
+        ("Gráfico 1 — D-1", ["D-1"], "g1"),
+        ("Gráfico 2 — D-1 + D-2", ["D-1", "D-2"], "g2"),
+        ("Gráfico 3 — D-1 + D-2 + D-3", ["D-1", "D-2", "D-3"], "g3"),
+        ("Gráfico 4 — D-1 + D-2 + D-3 + D-4", ["D-1", "D-2", "D-3", "D-4"], "g4"),
+        ("Gráfico 5 — D-1 + D-2 + D-3 + D-4 + D-5", ["D-1", "D-2", "D-3", "D-4", "D-5"], "g5"),
+    ]
+
+    for titulo_grp, chaves_grp, chave_uid in grupos_progressivos:
+        presentes = [k for k in chaves_grp if k in lidos_win or k in lidos_wdo]
+        if not presentes:
+            continue
+        st.markdown(f"#### {titulo_grp} *(arquivos lidos: {', '.join(presentes)})*")
+        c_g1, c_g2 = st.columns(2)
+        with c_g1:
+            fg_w, tb_w = _plotar_fluxo_acum(s_d0_win, [lidos_win[k] for k in presentes if k in lidos_win], "Nivel_WIN", win_atual, f"WIN • {titulo_grp}", "{:,.0f}")
+            st.plotly_chart(fg_w, use_container_width=True, key=f"graf_prog_win_{chave_uid}")
+            if not tb_w.empty:
+                st.dataframe(tb_w, use_container_width=True, hide_index=True)
+        with c_g2:
+            fg_d, tb_d = _plotar_fluxo_acum(s_d0_wdo, [lidos_wdo[k] for k in presentes if k in lidos_wdo], "Nivel_WDO", wdo_atual, f"WDO • {titulo_grp}", "{:.0f}")
+            st.plotly_chart(fg_d, use_container_width=True, key=f"graf_prog_wdo_{chave_uid}")
+            if not tb_d.empty:
+                st.dataframe(tb_d, use_container_width=True, hide_index=True)
 
     st.write("")
-    st.markdown("#### 📟 GERADORES PROFIT PRO — FLUXO DE ENTRADA (+) E SAÍDA (-) DE VOLUME")
-    st.caption("Plota no Profit Pro os maiores pontos de entrada (Verde) e saida (Vermelho) de volume do periodo selecionado, com deslocamento fixo em pontos.")
+    st.markdown("#### 📟 GERADORES PROFIT PRO — FLUXO ACUMULADO (D-1 ATÉ D-5)")
 
-    def gerar_ntsl_fluxo_comparador(df_ant, df_atu, col_niv, spot_ref, tick_mult, tag_ativo, tag_per, eh_mensal=False):
-        s1 = df_ant[df_ant[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
-        s0 = df_atu[df_atu[col_niv].between(spot_ref * 0.92, spot_ref * 1.08)].groupby(col_niv)["Contratos"].sum()
-        if eh_mensal:
-            s1 = s1 / 20.0
-        idx_comum = sorted(list(set(s1.index).union(set(s0.index))))
-        diff_vol = pd.Series([s0.get(k, 0) - s1.get(k, 0) for k in idx_comum], index=idx_comum)
-
-        if diff_vol.empty:
+    def gerar_ntsl_prog(serie_d0, lista_dfs_ant, col_niv, spot_ref, tick_mult, tag_ativo, tag_per):
+        serie_soma, qtd_dias = _somar_por_nivel(lista_dfs_ant, col_niv, spot_ref)
+        idx_comum = sorted(list(set(serie_d0.index).union(set(serie_soma.index))))
+        if not idx_comum:
             return "// Sem dados suficientes para gerar linhas."
+        if not serie_d0.empty and qtd_dias > 0:
+            media_ant = serie_soma / float(qtd_dias)
+            diff_v = pd.Series([serie_d0.get(k, 0.0) - media_ant.get(k, 0.0) for k in idx_comum], index=idx_comum)
+        else:
+            diff_v = pd.Series([serie_soma.get(k, 0.0) for k in idx_comum], index=idx_comum)
 
-        top_entradas = diff_vol[diff_vol > 0].nlargest(12)
-        top_saidas = diff_vol[diff_vol < 0].nsmallest(12)
-        selecionados = pd.concat([top_entradas, top_saidas]).sort_index(ascending=False)
-        max_abs = max(selecionados.abs().max(), 1.0)
-
+        top_in = diff_v[diff_v > 0].nlargest(12)
+        top_out = diff_v[diff_v < 0].nsmallest(12)
+        sel = pd.concat([top_in, top_out]).sort_index(ascending=False)
+        if sel.empty:
+            return "// Sem niveis com variacao."
+        max_abs = max(float(sel.abs().max()), 1.0)
         linhas_flx = ""
-        for nv_f, val_f in selecionados.items():
+        for nv_f, val_f in sel.items():
             esp = int(np.clip(round((abs(val_f) / max_abs) * 4), 1, 4))
             est = 0 if esp >= 3 else 1
             val_k = f"{val_f/1000:+.1f}k".replace(".", ",") if abs(val_f) >= 1000 else f"{val_f:+.0f}"
-            if val_f > 0:
-                cor_f = "clLime"
-                rot_f = f"ENTRADA VOL ({tag_per}) | {val_k} Cts"
-            else:
-                cor_f = "clRed"
-                rot_f = f"SAIDA VOL ({tag_per}) | {val_k} Cts"
-
+            cor_f = "clLime" if val_f > 0 else "clRed"
+            acao_f = "ENTRADA" if val_f > 0 else "SAIDA"
+            rot_f = f"{acao_f} ({tag_per}) | {val_k} Cts"
             expr_p = f"Round(({float(nv_f):.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(nv_f):.1f} + DeltaPts) / 5) * 5"
             linhas_flx += f'    HorizontalLineCustom({expr_p}, {cor_f}, {esp}, {est}, "{rot_f}", 8, tpTopRight, 0, 0, 0, 900, 1900);\n'
 
         spot_e = f"Round(({float(spot_ref):.1f} + DeltaPts) * 2) / 2" if tick_mult == 2.0 else f"Round(({float(spot_ref):.1f} + DeltaPts) / 5) * 5"
-
         return f"""// =========================================================================
-// COCKPIT B3 • FLUXO ENTRADA/SAIDA {tag_ativo} - {tag_per} (PROFIT PRO)
-// Verde = Entrada de Volume Novo | Vermelho = Saida / Desmontagem
+// COCKPIT B3 • FLUXO ACUMULADO {tag_ativo} - {tag_per} (PROFIT PRO)
 // =========================================================================
 input
   Abertura_Pregao(0); // Digite a abertura exata ou deixe 0 para manter base
@@ -1079,33 +1122,17 @@ begin
   end;
 end;"""
 
-    aba_flx_d, aba_flx_s, aba_flx_m = st.tabs([
-        "📅 Indicador Diário (Hoje × Ontem)",
-        "📆 Indicador Semanal (Hoje × Semana)",
-        "🗓️ Indicador Mensal (Hoje × Mês)"
-    ])
-
-    def renderizar_aba_fluxo(arq_ref, nome_per, eh_m=False, sufixo_key="d"):
-        if arq_ref is None:
-            st.warning(f"Suba o arquivo **{nome_per}** na caixinha correspondente acima para gerar os códigos WIN e WDO deste período.")
-            return
-        df_a_ref, df_d_ref, _ = consolidar_dados_cockpit(spots, wdo_atual, 0.1225, arq_ref)
-        df_a_ref["Nivel_WIN"] = ((win_atual * (1 + df_a_ref["Dist_%"] / 100.0)) / 250.0).round(0).astype(int) * 250
-        c_f1, c_f2 = st.columns(2)
-        with c_f1:
-            ntsl_win_f = gerar_ntsl_fluxo_comparador(df_a_ref, df_ac_0, "Nivel_WIN", win_atual, 0.2, "WIN", nome_per, eh_m)
-            st.download_button(f"📥 Baixar WIN Fluxo {nome_per} (.txt)", ntsl_win_f, f"WIN_Fluxo_{sufixo_key}_Profit.txt", "text/plain", key=f"dl_flx_win_{sufixo_key}")
-            st.code(ntsl_win_f, language="text")
-        with c_f2:
-            ntsl_wdo_f = gerar_ntsl_fluxo_comparador(df_d_ref, df_dol_0, "Nivel_WDO", wdo_atual, 2.0, "WDO", nome_per, eh_m)
-            st.download_button(f"📥 Baixar WDO Fluxo {nome_per} (.txt)", ntsl_wdo_f, f"WDO_Fluxo_{sufixo_key}_Profit.txt", "text/plain", key=f"dl_flx_wdo_{sufixo_key}")
-            st.code(ntsl_wdo_f, language="text")
-
-    with aba_flx_d:
-        renderizar_aba_fluxo(arq_ontem, "DIARIO", False, "diario")
-    with aba_flx_s:
-        renderizar_aba_fluxo(arq_semanal, "SEMANAL", False, "semanal")
-    with aba_flx_m:
-        renderizar_aba_fluxo(arq_mensal, "MENSAL", True, "mensal")
+    abas_ntsl = st.tabs(["D-1", "D-1 a D-2", "D-1 a D-3", "D-1 a D-4", "D-1 a D-5"])
+    for aba_obj, (tit_g, ch_g, uid_g) in zip(abas_ntsl, grupos_progressivos):
+        with aba_obj:
+            n_c1, n_c2 = st.columns(2)
+            with n_c1:
+                cod_fw = gerar_ntsl_prog(s_d0_win, [lidos_win[k] for k in ch_g if k in lidos_win], "Nivel_WIN", win_atual, 0.2, "WIN", uid_g.upper())
+                st.download_button(f"📥 Baixar WIN {tit_g} (.txt)", cod_fw, f"WIN_Fluxo_{uid_g}_Profit.txt", "text/plain", key=f"dl_prog_win_{uid_g}")
+                st.code(cod_fw, language="text")
+            with n_c2:
+                cod_fd = gerar_ntsl_prog(s_d0_wdo, [lidos_wdo[k] for k in ch_g if k in lidos_wdo], "Nivel_WDO", wdo_atual, 2.0, "WDO", uid_g.upper())
+                st.download_button(f"📥 Baixar WDO {tit_g} (.txt)", cod_fd, f"WDO_Fluxo_{uid_g}_Profit.txt", "text/plain", key=f"dl_prog_wdo_{uid_g}")
+                st.code(cod_fd, language="text")
 else:
-    st.info("⬆️ Suba o arquivo de Hoje (D0) e pelo menos um período anterior (Ontem, Semanal ou Mensal) para visualizar a entrada e saída de volume.")
+    st.info("⬆️ Suba pelo menos um arquivo em qualquer aba (D-1 até D-5) para gerar os gráficos acumulados e os códigos do Profit Pro.")
